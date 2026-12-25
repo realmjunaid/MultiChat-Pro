@@ -182,6 +182,14 @@ impl Avatars {
         self.tell(jid);
     }
 
+    /// The account is connected: what failed before may work now. Asks again for what is on screen.
+    pub fn retry(&self) {
+        let failed = std::mem::take(&mut self.0.state.borrow_mut().failed);
+        for jid in failed.keys() {
+            self.tell(jid);
+        }
+    }
+
     /// Model for `AppWindow::set_chats` that looks pictures up as rows come on screen.
     /// It is the same model every time, so a refresh redraws only the rows that changed.
     pub fn chats(&self, rows: Vec<ChatRow>) -> ModelRc<ChatRow> {
@@ -494,6 +502,23 @@ mod tests {
         screen.show(&["a@x"]);
         avatars.ask_next();
         assert_eq!(asks.borrow().len(), 2);
+    }
+
+    #[test]
+    fn a_new_connection_asks_again_for_what_failed_on_screen() {
+        let folder = tempfile::tempdir().unwrap();
+        let (avatars, screen, asks) = setup(folder.path());
+        for jid in ["gone@x", "a@x"] {
+            screen.show(&[jid]);
+            avatars.ask_next();
+            avatars.answer(jid, Err(anyhow::anyhow!("offline")));
+        }
+        assert_eq!(asks.take().len(), 2);
+        avatars.retry();
+        for _ in 0..3 {
+            avatars.ask_next();
+        }
+        assert_eq!(asks.take(), [("a@x".into(), None)]);
     }
 
     #[test]

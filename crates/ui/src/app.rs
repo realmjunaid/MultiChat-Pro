@@ -584,6 +584,9 @@ impl State {
             }
             Event::Connected { own_jid } => {
                 account.face.connected(own_jid);
+                if is_current {
+                    self.avatars.retry();
+                }
                 account.connection = Connection::Connected;
                 account.qr = None;
                 account.qr_expired = false;
