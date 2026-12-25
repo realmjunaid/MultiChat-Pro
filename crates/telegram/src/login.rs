@@ -1,21 +1,23 @@
-//! Phone number, code, password. Nothing the user types here is kept longer than the login needs it.
+//! Phone number, code, password; `qr` has the other way. Nothing the user types here is kept longer than the login needs it.
 
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail, ensure};
 use app_core::{Event, LoginStep};
-use grammers_crypto::two_factor_auth::{calculate_2fa, check_p_and_g};
 use grammers_session::Session;
+use grammers_crypto::two_factor_auth::{calculate_2fa, check_p_and_g};
 use grammers_tl_types::{RemoteCall, enums, functions, types};
 use tokio::task::spawn_blocking;
 
 use crate::account::Account;
+use crate::qr::Way;
 use crate::wire::Fault;
 use crate::{ApiKeys, Error};
 
 /// What the login waits for.
 #[derive(Default)]
 pub(crate) enum Stage {
+    /// The phone number, or a scan of the QR code.
     #[default]
     Phone,
     Code { phone: String, ticket: String, by_email: bool },
@@ -24,7 +26,7 @@ pub(crate) enum Stage {
 }
 
 /// The user can act on some errors; the text of the others names no input.
-fn explain(fault: Fault) -> anyhow::Error {
+pub(crate) fn explain(fault: Fault) -> anyhow::Error {
     let error = match &fault {
         Fault::Offline => Error::Offline,
         Fault::Wait(seconds) => Error::TooMany { seconds: Some(*seconds) },
@@ -46,7 +48,7 @@ fn explain(fault: Fault) -> anyhow::Error {
 
 impl Account {
     /// Asks, and moves to the datacenter that has the account when the server names one.
-    async fn ask_login<R: RemoteCall>(&self, request: &R) -> Result<R::Return, Fault> {
+    pub async fn ask_login<R: RemoteCall>(&self, request: &R) -> Result<R::Return, Fault> {
         let answer = self.link.ask(request).await;
         let Err(Fault::Refused { code: 303, value: Some(dc), .. }) = &answer else { return answer };
         let (old, new) = (self.link.home()?, *dc as i32);
@@ -60,10 +62,11 @@ impl Account {
     }
 
     pub async fn submit_phone(self: &Arc<Self>, phone: &str) -> Result<()> {
-        let mut stage = self.stage.lock().await;
-        ensure!(!matches!(*stage, Stage::Done), "already signed in");
         let phone: String = phone.chars().filter(char::is_ascii_digit).collect();
         ensure!((5..=20).contains(&phone.len()), Error::WrongPhone);
+        self.way.send_replace(Way::Typed);
+        let mut stage = self.stage.lock().await;
+        ensure!(!matches!(*stage, Stage::Done), "already signed in");
         let ApiKeys { id, hash } = self.keys.clone();
         let settings = types::CodeSettings {
             allow_flashcall: false,
@@ -148,7 +151,7 @@ impl Account {
         Err(explain(fault))
     }
 
-    async fn ask_password(&self, stage: &mut Stage, wrong: bool) -> Result<()> {
+    pub async fn ask_password(&self, stage: &mut Stage, wrong: bool) -> Result<()> {
         let answer = self.link.ask(&functions::account::GetPassword {}).await.map_err(explain)?;
         let enums::account::Password::Password(password) = answer;
         let hint = password.hint.clone().unwrap_or_default();
@@ -156,7 +159,7 @@ impl Account {
         self.ask_user(LoginStep::Password { hint, wrong }).await
     }
 
-    async fn finish(self: &Arc<Self>, stage: &mut Stage, answer: enums::auth::Authorization) -> Result<()> {
+    pub async fn finish(self: &Arc<Self>, stage: &mut Stage, answer: enums::auth::Authorization) -> Result<()> {
         let done = match answer {
             enums::auth::Authorization::Authorization(done) => done,
             enums::auth::Authorization::SignUpRequired(_) => {

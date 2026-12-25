@@ -1,5 +1,5 @@
-import { Theme, AccountRow, Connection, Service } from "theme.slint";
-import { Icon, Icons, IconButton, Badge, ServiceMark } from "icons.slint";
+import { Theme, Radius, Type, AccountRow, Connection, Service } from "theme.slint";
+import { Icon, Icons, IconButton, Badge, ServiceMark, Pressable } from "icons.slint";
 
 component AccountButton inherits Rectangle {
     in property <AccountRow> account;
@@ -14,16 +14,14 @@ component AccountButton inherits Rectangle {
     accessible-item-selected: selected;
     accessible-action-default => { root.clicked(); }
 
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-    Rectangle {
+    Pressable {
         width: 48px;
         height: 48px;
-        border-radius: 12px;
-        background: root.selected ? Theme.selected.darker(Theme.dark ? 0 : 0.05)
-            : touch.has-hover ? Theme.selected : transparent;
+        border-radius: Radius.medium;
+        base: root.selected ? Theme.selected.darker(Theme.dark ? 0 : 0.05) : transparent;
+        over: root.selected ? self.base : Theme.selected;
+        accessible-role: none;
+        clicked => { root.clicked(); }
         Rectangle {
             width: 34px;
             height: 34px;
@@ -33,7 +31,7 @@ component AccountButton inherits Rectangle {
             Text {
                 text: root.initial;
                 color: Theme.tint-fg[mod(root.index, 8)];
-                font-size: 15px;
+                font-size: Type.input;
                 font-weight: 600;
             }
         }
@@ -50,7 +48,7 @@ component AccountButton inherits Rectangle {
             y: 30px;
             width: 16px;
             height: 16px;
-            border-radius: 8px;
+            border-radius: Radius.small;
             background: Theme.rail;
             Icon {
                 size: 14px;

@@ -1,6 +1,7 @@
-import { Spinner, AboutSlint } from "std-widgets.slint";
-import { Theme, TelegramStep } from "theme.slint";
-import { Icon, Icons, IconButton } from "icons.slint";
+import { AboutSlint } from "std-widgets.slint";
+import { Theme, Motion, Type, Radius, TelegramStep } from "theme.slint";
+import { Card } from "popups.slint";
+import { Icon, Icons, IconButton, Waiting, Pressable } from "icons.slint";
 
 component Step inherits HorizontalLayout {
     in property <string> number;
@@ -15,57 +16,103 @@ component Step inherits HorizontalLayout {
                 border-radius: 13px;
                 border-width: 1px;
                 border-color: Theme.muted;
-                Text { text: root.number; font-size: 13px; color: Theme.text; }
+                Text { text: root.number; font-size: Type.note; color: Theme.text; }
             }
         }
     }
-    Text { text: root.text; wrap: word-wrap; font-size: 16px; color: Theme.text; vertical-alignment: center; }
+    Text { text: root.text; wrap: word-wrap; font-size: Type.title; color: Theme.text; vertical-alignment: center; }
+}
+
+component Link inherits Pressable {
+    in property <string> text;
+    width: label.preferred-width + 12px;
+    height: 26px;
+    border-radius: Radius.small;
+    over: Theme.accent.with-alpha(0.1);
+    down: Theme.accent.with-alpha(0.2);
+    accessible-label: text;
+    label := Text { text: root.text; font-size: Type.body; font-weight: 500; color: Theme.link; }
 }
 
 export component QrScreen inherits Rectangle {
     in property <image> qr;
     in property <bool> again;
+    in property <bool> telegram;
+    // Why there is no code; empty while waiting for one.
+    in property <string> error;
+    callback use-phone();
+    callback use-qr();
     background: Theme.wallpaper;
+
+    // No room beside the code: the steps become one line above it.
+    property <bool> narrow: root.width < 640px;
+    property <string> title: root.again ? "Scan again to log in" : "Scan to log in";
 
     card := Rectangle {
         width: min(parent.width - 48px, 820px);
         height: 372px;
-        border-radius: 24px;
+        border-radius: Radius.sheet;
         border-width: 1px;
         border-color: Theme.line;
         background: Theme.card;
 
-        VerticalLayout {
+        if !root.narrow: VerticalLayout {
             x: 40px;
             y: (parent.height - self.height) / 2;
             width: parent.width - 80px - 272px - 32px;
             height: self.preferred-height;
             spacing: 20px;
             Text {
-                text: root.again ? "Scan again to log in" : "Scan to log in";
-                font-size: 26px;
+                text: root.title;
+                font-size: Type.display;
                 color: Theme.text;
                 wrap: word-wrap;
             }
-            Step { number: "1"; text: "Open the messenger on your phone"; }
-            Step { number: "2"; text: "Go to Settings, then Linked devices"; }
-            Step { number: "3"; text: "Tap Link a device and scan this QR code"; }
+            Step { number: "1"; text: root.telegram ? "Open Telegram on your phone" : "Open the messenger on your phone"; }
+            Step { number: "2"; text: root.telegram ? "Go to Settings, then Devices" : "Go to Settings, then Linked devices"; }
+            Step { number: "3"; text: root.telegram ? "Tap Link Desktop Device and scan this code" : "Tap Link a device and scan this QR code"; }
             Text {
                 text: root.again ? "This account was logged out. Your saved chats are still here."
+                    : root.telegram ? "This is an unofficial client."
                     : "This is an unofficial client. Use an extra number, not your main one.";
                 wrap: word-wrap;
-                font-size: 13px;
+                font-size: Type.note;
                 color: Theme.muted;
             }
         }
+        if root.narrow: Text {
+            y: 14px;
+            width: parent.width - 24px;
+            text: root.title;
+            font-size: 20px;
+            color: Theme.text;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+        if root.narrow: Text {
+            y: 44px;
+            width: parent.width - 24px;
+            height: 38px;
+            text: root.telegram ? "On your phone: Settings, Devices, Link Desktop Device"
+                : "On your phone: Settings, Linked devices, Link a device";
+            font-size: Type.note;
+            color: Theme.muted;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
         // The code stays black on white in dark mode too, so phones can read it.
         Rectangle {
-            x: parent.width - self.width - 40px;
+            x: root.narrow ? (parent.width - self.width) / 2 : parent.width - self.width - 40px;
+            y: root.narrow ? 86px : (parent.height - self.height) / 2;
             width: 272px;
             height: 272px;
-            border-radius: 12px;
+            border-radius: Radius.medium;
             background: root.qr.width > 0 ? white : Theme.hover;
             if root.qr.width > 0: Image {
+                property <float> shown;
+                animate shown { duration: Motion.appear; easing: ease-out; }
+                init => { self.shown = 1; }
+                opacity: self.shown;
                 width: floor(256 / root.qr.width) * root.qr.width * 1px;
                 height: self.width;
                 source: root.qr;
@@ -74,22 +121,30 @@ export component QrScreen inherits Rectangle {
                 accessible-role: image;
                 accessible-label: "Login QR code";
             }
-            if root.qr.width == 0: VerticalLayout {
+            if root.qr.width == 0 && root.error == "": VerticalLayout {
                 alignment: center;
                 spacing: 14px;
-                HorizontalLayout { alignment: center; Spinner { indeterminate: true; width: 36px; height: 36px; } }
-                Text { text: "Getting the QR code…"; font-size: 14px; color: Theme.muted; horizontal-alignment: center; }
+                Waiting { }
+                Text { text: "Getting the QR code…"; font-size: Type.body; color: Theme.muted; horizontal-alignment: center; }
+            }
+            if root.qr.width == 0 && root.error != "": VerticalLayout {
+                alignment: center;
+                padding: 20px;
+                spacing: 14px;
+                Text { text: root.error; font-size: Type.body; color: Theme.danger; wrap: word-wrap; horizontal-alignment: center; }
+                HorizontalLayout { alignment: center; Link { text: "Get a new code"; clicked => { root.use-qr(); } } }
             }
         }
     }
     HorizontalLayout {
         y: card.y + card.height + 24px;
         width: parent.width;
-        height: 20px;
+        height: 26px;
         alignment: center;
         spacing: 6px;
-        Icon { size: 16px; source: Icons.lock; colorize: Theme.muted; }
-        Text { text: "Your personal messages are end-to-end encrypted"; font-size: 13px; color: Theme.muted; vertical-alignment: center; }
+        if root.telegram: Link { text: "Log in with phone number"; clicked => { root.use-phone(); } }
+        if !root.telegram: Rectangle { width: 16px; Icon { size: 16px; source: Icons.lock; colorize: Theme.muted; } }
+        if !root.telegram: Text { text: "Your personal messages are end-to-end encrypted"; font-size: Type.note; color: Theme.muted; vertical-alignment: center; }
     }
 }
 
@@ -100,11 +155,11 @@ component Field inherits Rectangle {
     callback submit();
     public function focus-input() { input.focus(); }
     height: 68px;
-    Text { x: 0; y: 0; text: root.label; font-size: 13px; color: Theme.muted; }
+    Text { x: 0; y: 0; text: root.label; font-size: Type.note; color: Theme.muted; }
     Rectangle {
         y: 22px;
         height: 46px;
-        border-radius: 10px;
+        border-radius: Radius.small;
         background: Theme.field;
         border-width: input.has-focus ? 2px : 1px;
         border-color: input.has-focus ? Theme.accent : Theme.line;
@@ -116,7 +171,7 @@ component Field inherits Rectangle {
             vertical-alignment: center;
             single-line: true;
             input-type: root.masked ? InputType.password : InputType.text;
-            font-size: 16px;
+            font-size: Type.title;
             color: Theme.text;
             accessible-role: text-input;
             accessible-label: root.label;
@@ -137,6 +192,9 @@ component LoginForm inherits VerticalLayout {
     in property <string> error;
     in property <string> action: "Next";
     callback submit(string, string);
+    // Another way to log in; empty for none.
+    in property <string> other;
+    callback other-clicked();
     callback open-link(string);
 
     function try() {
@@ -156,18 +214,14 @@ component LoginForm inherits VerticalLayout {
 
     padding: 36px;
     spacing: 16px;
-    Text { text: root.title; font-size: 24px; color: Theme.text; wrap: word-wrap; }
-    Text { text: root.explanation; font-size: 14px; color: Theme.muted; wrap: word-wrap; }
+    Text { text: root.title; font-size: Type.heading; color: Theme.text; wrap: word-wrap; }
+    Text { text: root.explanation; font-size: Type.body; color: Theme.muted; wrap: word-wrap; }
     if root.link != "": HorizontalLayout {
         alignment: start;
-        Text {
-            text: "Open " + root.link;
-            font-size: 14px;
-            color: Theme.link;
-            accessible-role: button;
-            accessible-label: self.text;
-            accessible-action-default => { root.open-link("https://" + root.link); }
-            TouchArea { mouse-cursor: pointer; clicked => { root.open-link("https://" + root.link); } }
+        Rectangle {
+            width: 190px;
+            height: 26px;
+            Link { x: -6px; text: "Open " + root.link; clicked => { root.open-link("https://" + root.link); } }
         }
     }
     a := Field { label: root.first; masked: root.mask-first; submit => { root.try(); } }
@@ -178,19 +232,24 @@ component LoginForm inherits VerticalLayout {
         masked: true;
         submit => { root.try(); }
     }
-    if root.error != "": Text { text: root.error; font-size: 14px; color: Theme.danger; wrap: word-wrap; accessible-role: text; accessible-label: self.text; }
+    if root.error != "": Text { text: root.error; font-size: Type.body; color: Theme.danger; wrap: word-wrap; accessible-role: text; accessible-label: self.text; }
     HorizontalLayout {
-        alignment: end;
+        alignment: space-between;
         Rectangle {
+            width: 190px;
+            Link { x: -6px; text: root.other; visible: root.other != ""; clicked => { root.other-clicked(); } }
+        }
+        Pressable {
             width: action-text.preferred-width + 56px;
             height: 42px;
-            border-radius: 21px;
-            background: press.has-hover ? Theme.accent.darker(0.1) : Theme.accent;
-            accessible-role: button;
+            border-radius: self.height / 2;
+            base: Theme.accent;
+            over: Theme.accent.darker(0.08);
+            down: Theme.accent.darker(0.16);
+            ring: Theme.text;
             accessible-label: root.action;
-            accessible-action-default => { root.try(); }
-            action-text := Text { text: root.action; font-size: 14px; font-weight: 600; color: Theme.on-accent; }
-            press := TouchArea { mouse-cursor: pointer; clicked => { root.try(); } }
+            clicked => { root.try(); }
+            action-text := Text { text: root.action; font-size: Type.body; font-weight: 600; color: Theme.on-accent; }
         }
     }
 }
@@ -200,6 +259,10 @@ export component TelegramLogin inherits Rectangle {
     in-out property <TelegramStep> step;
     in property <string> error;
     in property <string> hint;
+    in property <image> qr;
+    in property <bool> again;
+    callback use-phone();
+    callback use-qr();
     callback submit-api-keys(string, string);
     callback submit-phone(string);
     callback submit-code(string);
@@ -222,10 +285,19 @@ export component TelegramLogin inherits Rectangle {
     }
 
     background: Theme.wallpaper;
+    if root.step == TelegramStep.qr: QrScreen {
+        telegram: true;
+        qr: root.qr;
+        again: root.again;
+        error: root.error;
+        use-phone => { root.step = TelegramStep.busy; root.use-phone(); }
+        use-qr => { root.use-qr(); }
+    }
     Rectangle {
+        visible: root.step != TelegramStep.qr;
         width: min(parent.width - 48px, 460px);
         height: min(parent.height - 24px, box.preferred-height);
-        border-radius: 24px;
+        border-radius: Radius.sheet;
         border-width: 1px;
         border-color: Theme.line;
         background: Theme.card;
@@ -234,23 +306,25 @@ export component TelegramLogin inherits Rectangle {
             if root.step == TelegramStep.busy || !root.fresh: VerticalLayout {
                 padding: 48px;
                 spacing: 16px;
-                HorizontalLayout { alignment: center; Spinner { indeterminate: true; width: 36px; height: 36px; } }
-                Text { text: "Connecting to Telegram…"; font-size: 14px; color: Theme.muted; horizontal-alignment: center; }
+                Waiting { }
+                Text { text: "Connecting to Telegram…"; font-size: Type.body; color: Theme.muted; horizontal-alignment: center; }
             }
             if root.fresh && root.step == TelegramStep.api-keys: LoginForm {
                 title: "Connect to Telegram";
-                explanation: "Telegram asks every app for an API id and hash, which you create for free with your own Telegram account. You enter them only once.";
+                explanation: "Telegram asks every app for an API id and hash, which you create for free with your own Telegram account. This is needed once for the whole app; every account after that only scans a code.";
                 link: "my.telegram.org";
                 first: "API id";
                 second: "API hash";
                 error: root.error;
                 open-link(url) => { root.open-link(url); }
-                submit(id, hash) => { root.step = TelegramStep.busy; root.submit-api-keys(id, hash); }
+                submit(id, hash) => { root.step = TelegramStep.qr; root.submit-api-keys(id, hash); }
             }
             if root.fresh && root.step == TelegramStep.phone: LoginForm {
                 title: "Your phone number";
                 explanation: "Enter the number of your Telegram account with its country code, for example +880.";
                 first: "Phone number";
+                other: "Log in with QR code";
+                other-clicked => { root.step = TelegramStep.qr; root.use-qr(); }
                 error: root.error;
                 submit(phone, _none) => { root.step = TelegramStep.busy; root.submit-phone(phone); }
             }
@@ -283,10 +357,16 @@ export component EmptyScreen inherits Rectangle {
         spacing: 14px;
         HorizontalLayout {
             alignment: center;
-            Icon { size: 72px; source: Icons.chat; colorize: Theme.muted.with-alpha(0.5); }
+            Rectangle {
+                width: 112px;
+                height: 112px;
+                border-radius: 56px;
+                background: Theme.chip-on;
+                Icon { size: 52px; source: Icons.chat; colorize: Theme.chip-on-text; }
+            }
         }
-        Text { text: root.app-name; font-size: 28px; font-weight: 300; color: Theme.text; horizontal-alignment: center; }
-        Text { text: "Select a chat to read and send messages."; font-size: 14px; color: Theme.muted; horizontal-alignment: center; }
+        Text { text: root.app-name; font-size: Type.display; font-weight: 600; color: Theme.text; horizontal-alignment: center; }
+        Text { text: "Select a chat to read and send messages."; font-size: Type.body; color: Theme.muted; horizontal-alignment: center; }
     }
     if root.encrypted: HorizontalLayout {
         y: parent.height - 48px;
@@ -294,8 +374,8 @@ export component EmptyScreen inherits Rectangle {
         height: 20px;
         alignment: center;
         spacing: 6px;
-        Icon { size: 14px; source: Icons.lock; colorize: Theme.muted; }
-        Text { text: "Your personal messages are end-to-end encrypted"; font-size: 13px; color: Theme.muted; vertical-alignment: center; }
+        Rectangle { width: 14px; Icon { size: 14px; source: Icons.lock; colorize: Theme.muted; } }
+        Text { text: "Your personal messages are end-to-end encrypted"; font-size: Type.note; color: Theme.muted; vertical-alignment: center; }
     }
 }
 
@@ -303,28 +383,26 @@ export component AboutDialog inherits Rectangle {
     in property <string> app-name;
     in property <string> version;
     callback close();
-    background: #00000099;
+    background: #00000066;
     TouchArea { clicked => { root.close(); } }
-    Rectangle {
+    Card {
+        y: (parent.height - self.height) / 2 + self.rise;
         width: 380px;
         height: box.preferred-height;
-        border-radius: 16px;
-        background: Theme.card;
-        TouchArea { }
         box := VerticalLayout {
             padding: 24px;
             spacing: 10px;
-            Text { text: root.app-name; font-size: 22px; font-weight: 600; color: Theme.text; horizontal-alignment: center; }
-            Text { text: "Version " + root.version; font-size: 13px; color: Theme.muted; horizontal-alignment: center; }
+            Text { text: root.app-name; font-size: Type.heading; font-weight: 600; color: Theme.text; horizontal-alignment: center; }
+            Text { text: "Version " + root.version; font-size: Type.note; color: Theme.muted; horizontal-alignment: center; }
             Text {
                 text: "Unofficial client. Not made or endorsed by the messaging service it connects to.";
                 wrap: word-wrap;
-                font-size: 13px;
+                font-size: Type.note;
                 color: Theme.muted;
                 horizontal-alignment: center;
             }
             AboutSlint { }
-            Text { text: "Icons: Material Icons by Google, Apache License 2.0"; font-size: 12px; color: Theme.muted; horizontal-alignment: center; }
+            Text { text: "Icons: Material Icons by Google, Apache License 2.0"; font-size: Type.small; color: Theme.muted; horizontal-alignment: center; }
         }
         IconButton { x: parent.width - 48px; y: 8px; icon: Icons.close; label: "Close"; clicked => { root.close(); } }
     }

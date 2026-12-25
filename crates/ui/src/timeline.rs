@@ -69,7 +69,9 @@ impl Timeline {
             }
             return false;
         }
-        self.rows.push(view::message_row(self.newest.as_ref(), message, self.is_group, now));
+        let row = view::message_row(self.newest.as_ref(), message, self.is_group, now);
+        self.rows.mark_fresh(&row);
+        self.rows.push(row);
         self.newest = Some(message.clone());
         self.oldest.get_or_insert_with(|| message.clone());
         true

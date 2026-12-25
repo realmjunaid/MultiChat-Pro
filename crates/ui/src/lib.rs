@@ -8,5 +8,6 @@ pub mod avatars;
 pub mod demo;
 pub mod desktop;
 pub mod rows;
+pub mod service;
 pub mod timeline;
 pub mod view;

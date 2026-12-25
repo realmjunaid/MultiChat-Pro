@@ -1,4 +1,4 @@
-import { Theme, MessageRow, QuoteRow, Tick } from "theme.slint";
+import { Theme, Motion, Type, MessageRow, QuoteRow, Tick } from "theme.slint";
 import { Icon, Icons, IconButton, Avatar, TickIcon } from "icons.slint";
 
 // The answered message: in a bubble and above the input.
@@ -95,12 +95,41 @@ export component MessageItem inherits Rectangle {
     accessible-role: list-item;
     accessible-label: message.author + ": " + message.body + ", " + (message.edited ? "Edited, " : "") + message.time;
 
+    // Only what just came in moves; opening, scrolling and older pages must not wait.
+    // No fades here: an opacity layer on every message made scrolling slower.
+    property <bool> moving;
+    property <float> shown: 1;
+    animate shown { duration: root.moving ? Motion.appear : 0ms; easing: ease-out; }
+    init => {
+        if root.message.fresh {
+            root.shown = 0;
+            root.moving = true;
+            root.shown = 1;
+        }
+        if root.highlighted { root.glow = 1; }
+    }
+    // Set by hand: a binding would start again at every change of the row, see Pressable.
+    property <float> glow;
+    animate glow { duration: Motion.appear; easing: ease-out; }
+    changed highlighted => { root.glow = root.highlighted ? 1 : 0; }
+
+    property <bool> pill-moving;
+    property <float> pill-shown: 1;
+    animate pill-shown { duration: root.pill-moving ? Motion.appear : 0ms; easing: ease-out; }
+    changed has-reactions => {
+        if root.has-reactions {
+            root.pill-moving = false;
+            root.pill-shown = 0;
+            root.pill-moving = true;
+            root.pill-shown = 1;
+        }
+    }
+
     row-touch := TouchArea { }
     Rectangle {
         y: root.date-height;
         height: parent.height - root.date-height;
-        background: root.highlighted ? Theme.highlight : transparent;
-        animate background { duration: 300ms; }
+        background: root.glow > 0 ? Theme.highlight.with-alpha(root.glow * 0.2) : transparent;
     }
 
     if root.message.date != "": Rectangle {
@@ -126,7 +155,7 @@ export component MessageItem inherits Rectangle {
 
     bubble := Rectangle {
         x: root.message.from-me ? root.width - root.side - self.width : root.side + root.indent;
-        y: root.date-height + root.gap;
+        y: root.date-height + root.gap + (1 - root.shown) * 12px;
         width: max(max(max(body.x - 9px + body.width, sender.width), meta.width), root.has-quote ? quote.wanted-width - 10px : 0px) + 18px;
         height: 6px + root.name-height + root.quote-height + body.height + (root.collapsed ? 22px : 0px) + (root.own-line ? 18px : 0px) + 8px;
 
@@ -268,7 +297,7 @@ export component MessageItem inherits Rectangle {
     Rectangle {
         visible: root.has-reactions;
         x: root.message.from-me ? bubble.x + bubble.width - self.width - 8px : bubble.x + 8px;
-        y: bubble.y + bubble.height - 6px;
+        y: bubble.y + bubble.height - 6px + (1 - root.pill-shown) * 5px;
         width: summary.preferred-width + 8px;
         height: 25px;
         border-radius: 12.5px;

@@ -1,5 +1,5 @@
-import { Theme, QuoteRow } from "theme.slint";
-import { Icon, Icons, IconButton } from "icons.slint";
+import { Theme, Motion, Type, Radius, QuoteRow } from "theme.slint";
+import { Icon, Icons, IconButton, Pressable } from "icons.slint";
 import { QuoteBlock } from "message.slint";
 
 // Text box that grows with its text. Enter submits, Shift+Enter adds a line.
@@ -18,7 +18,7 @@ component GrowingInput inherits Flickable {
         x: 0;
         y: 0;
         text: "Type a message";
-        font-size: 15px;
+        font-size: Type.input;
         color: Theme.muted;
     }
     input := TextInput {
@@ -26,7 +26,7 @@ component GrowingInput inherits Flickable {
         height: root.content-height;
         single-line: false;
         wrap: word-wrap;
-        font-size: 15px;
+        font-size: Type.input;
         color: Theme.text;
         page-height: root.height;
         accessible-role: text-input;
@@ -49,19 +49,33 @@ component GrowingInput inherits Flickable {
     }
 }
 
-component RoundButton inherits Rectangle {
+component RoundButton inherits Pressable {
     in property <image> icon;
     in property <string> label;
-    callback clicked;
+    property <float> shown;
+    animate shown { duration: Motion.quick; easing: ease-out; }
+    init => { root.shown = 1; }
+    opacity: shown;
     width: 40px;
     height: 40px;
-    border-radius: 20px;
-    background: Theme.accent;
-    accessible-role: button;
+    border-radius: self.height / 2;
+    base: Theme.accent;
+    over: Theme.accent.darker(0.08);
+    down: Theme.accent.darker(0.16);
+    ring: Theme.text;
     accessible-label: label;
-    accessible-action-default => { root.clicked(); }
     Icon { size: 22px; source: root.icon; colorize: Theme.on-accent; }
-    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// The microphone and the send button take turns in one place.
+component MicButton inherits IconButton {
+    property <float> shown;
+    animate shown { duration: Motion.quick; easing: ease-out; }
+    init => { root.shown = 1; }
+    opacity: shown;
+    icon: Icons.mic;
+    label: "Voice message (not available yet)";
+    enabled: false;
 }
 
 export component Composer inherits Rectangle {
@@ -84,7 +98,7 @@ export component Composer inherits Rectangle {
     idle := FocusScope { width: 0px; height: 0px; }
     if root.read-only: Rectangle {
         background: Theme.panel;
-        Text { text: "Only admins can send messages"; font-size: 14px; color: Theme.muted; }
+        Text { text: "Only admins can send messages"; font-size: Type.body; color: Theme.muted; }
     }
     pill := Rectangle {
         visible: !root.read-only;
@@ -120,7 +134,7 @@ export component Composer inherits Rectangle {
             width: parent.width - 94px - 56px;
             submit => { root.send(); }
         }
-        if input.text == "": IconButton { x: parent.width - 46px; y: parent.height - 46px; icon: Icons.mic; label: "Voice message (not available yet)"; enabled: false; }
+        if input.text == "": MicButton { x: parent.width - 46px; y: parent.height - 46px; }
         if input.text != "": RoundButton {
             x: parent.width - 46px;
             y: parent.height - 46px;
@@ -159,7 +173,7 @@ export component EditBar inherits Rectangle {
         border-width: 1px;
         border-color: Theme.line;
         Icon { x: 20px; y: 15px; size: 20px; source: Icons.edit; colorize: Theme.accent; }
-        Text { x: 52px; y: 15px; text: "Edit message"; font-size: 14px; font-weight: 600; color: Theme.accent; }
+        Text { x: 52px; y: 15px; text: "Edit message"; font-size: Type.body; font-weight: 600; color: Theme.accent; }
         IconButton { x: parent.width - 46px; y: 6px; icon: Icons.close; label: "Cancel edit"; clicked => { root.cancel(); } }
         input := GrowingInput {
             x: 20px;

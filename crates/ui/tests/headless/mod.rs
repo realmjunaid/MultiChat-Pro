@@ -1,7 +1,7 @@
 //! Runs the real window and the real software renderer without a screen.
 #![allow(dead_code)] // Shared by the UI tests and the screenshot example.
 
-use std::{cell::RefCell, rc::Rc, time::{Duration, Instant}};
+use std::{cell::{Cell, RefCell}, rc::Rc, time::{Duration, Instant}};
 
 use app_ui::{AppWindow, demo};
 use slint::{
@@ -16,6 +16,7 @@ use slint::{
 struct Headless {
     window: Rc<MinimalSoftwareWindow>,
     start: Instant,
+    stopped: Rc<Cell<Option<Duration>>>,
     clipboard: Rc<RefCell<String>>,
 }
 
@@ -24,7 +25,7 @@ impl Platform for Headless {
         Ok(self.window.clone())
     }
     fn duration_since_start(&self) -> Duration {
-        self.start.elapsed()
+        self.stopped.get().unwrap_or_else(|| self.start.elapsed())
     }
     fn set_clipboard_text(&self, text: &str, _: Clipboard) {
         self.clipboard.replace(text.to_owned());
@@ -34,6 +35,9 @@ impl Platform for Headless {
 pub struct App {
     pub ui: AppWindow,
     pub clipboard: Rc<RefCell<String>>,
+    /// Set it to look at one moment of an animation.
+    pub stopped: Rc<Cell<Option<Duration>>>,
+    start: Instant,
 }
 
 impl App {
@@ -45,19 +49,30 @@ impl App {
         let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
         window.set_size(PhysicalSize::new(width, height));
         let clipboard = Rc::<RefCell<String>>::default();
+        let (stopped, start) = (Rc::<Cell<Option<Duration>>>::default(), Instant::now());
         slint::platform::set_platform(Box::new(Headless {
             window,
-            start: Instant::now(),
+            start,
+            stopped: stopped.clone(),
             clipboard: clipboard.clone(),
         }))
         .expect("one window per thread");
         let ui = AppWindow::new().unwrap();
         attach(&ui);
+        // Pictures are compared, so nothing may move unless a test asks for it.
+        ui.set_animations(false);
         ui.show().unwrap();
         ui.window().dispatch_event(WindowEvent::WindowActiveChanged(true));
-        let app = Self { ui, clipboard };
+        let app = Self { ui, clipboard, stopped, start };
         app.settle();
         app
+    }
+
+    /// Stops the clock of the window, or moves the stopped clock on.
+    pub fn advance(&self, by: Duration) {
+        let now = self.stopped.get().unwrap_or_else(|| self.start.elapsed());
+        self.stopped.set(Some(now + by));
+        self.settle();
     }
 
     /// Lets timers, change handlers and layout finish.

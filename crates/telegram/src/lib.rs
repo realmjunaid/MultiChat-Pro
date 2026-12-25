@@ -5,6 +5,7 @@ mod feed;
 mod login;
 mod map;
 mod outbox;
+mod qr;
 mod session;
 mod wire;
 
@@ -99,8 +100,11 @@ impl Engine {
         Self { runtime, shared: Arc::new(shared), slots: Arc::default() }
     }
 
-    /// Starts or resumes the account; emits Login(Phone) when it is not signed in, without connecting.
-    /// Does nothing when it is running. Other keys take effect only while it is not signed in.
+    /// Starts or resumes the account; emits Qr when it is not signed in. Does nothing when it is running.
+    /// A new code replaces each one that ends. After about 5 minutes they stop with Disconnected;
+    /// this or `use_qr` brings new ones. A scan leads to Connected, or to Login(Password) first.
+    /// Fails with `Error::BadKeys` when Telegram refuses the keys; call it again with others.
+    /// Other keys take effect only while the account is not signed in.
     /// After LoggedOut, call it again for a new login.
     pub async fn start(&self, id: &AccountId, keys: ApiKeys) -> Result<()> {
         let safe = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
@@ -111,10 +115,28 @@ impl Engine {
             if let Some(running) = slot.take_if(|running| running.account.has_ended() || running.account.wants_other(&keys)) {
                 running.close().await;
             }
-            if slot.is_none() {
-                *slot = Some(Running::open(shared, id, keys).await?);
-            }
-            Ok(())
+            let running = match &mut *slot {
+                Some(running) => running,
+                empty => empty.insert(Running::open(shared, id, keys).await?),
+            };
+            let first = running.account.resume_codes();
+            // The user may stop it or choose the phone number meanwhile.
+            drop(slot);
+            qr::first_answer(first).await
+        })
+        .await
+    }
+
+    /// Stops the QR codes and emits Login(Phone).
+    pub async fn use_phone(&self, id: &AccountId) -> Result<()> {
+        self.with_account(id, async move |account| account.use_phone().await).await
+    }
+
+    /// Back to QR codes, also after they ran out. Does nothing while they are shown.
+    pub async fn use_qr(&self, id: &AccountId) -> Result<()> {
+        self.with_account(id, async move |account| {
+            ensure!(!account.is_signed_in(), "already signed in");
+            qr::first_answer(account.show_codes()).await
         })
         .await
     }
@@ -133,7 +155,7 @@ impl Engine {
         self.with_account(id, async move |account| account.submit_code(&code).await).await
     }
 
-    /// Signs in. A wrong password emits Login(Password) again and is also an error.
+    /// Signs in, also after a scan. A wrong password emits Login(Password) again and is also an error.
     pub async fn submit_password(&self, id: &AccountId, password: &str) -> Result<()> {
         let password = password.to_owned();
         self.with_account(id, async move |account| account.submit_password(password).await).await

@@ -41,6 +41,8 @@ struct State {
     timeline: Option<Timeline>,
     drafts: HashMap<(usize, String), String>,
     next_id: u32,
+    /// Telegram's API keys were entered.
+    has_keys: bool,
 }
 
 const NAMES: [&str; 14] = [
@@ -208,6 +210,7 @@ impl State {
             timeline: None,
             drafts: HashMap::new(),
             next_id: 0,
+            has_keys: false,
         }
     }
 
@@ -448,7 +451,9 @@ pub fn attach(ui: &AppWindow) -> anyhow::Result<()> {
     ui.on_add_telegram_account(move || {
         w(&|ui, state, now| {
             state.open(ui, "", now);
-            state.accounts.push(account("New Telegram", Service::Telegram, Connection::LoggedOut, 0, 0));
+            let mut new = account("New Telegram", Service::Telegram, Connection::LoggedOut, 0, 0);
+            new.step = if state.has_keys { TelegramStep::Qr } else { TelegramStep::ApiKeys };
+            state.accounts.push(new);
             state.current = state.accounts.len() - 1;
             state.show_accounts(ui);
             state.show_chats(ui, now);
@@ -463,6 +468,8 @@ pub fn attach(ui: &AppWindow) -> anyhow::Result<()> {
                 let current = state.current;
                 let account = &mut state.accounts[current];
                 (account.step, account.error) = (step, error);
+                state.has_keys = true;
+                let account = &mut state.accounts[current];
                 if step == TelegramStep::Busy {
                     account.connection = Connection::Connected;
                 }
@@ -471,7 +478,11 @@ pub fn attach(ui: &AppWindow) -> anyhow::Result<()> {
         });
     });
     let l = login.clone();
-    ui.on_submit_api_keys(move |_, _| l(TelegramStep::Phone, ""));
+    ui.on_submit_api_keys(move |_, _| l(TelegramStep::Qr, ""));
+    let l = login.clone();
+    ui.on_use_phone(move || l(TelegramStep::Phone, ""));
+    let l = login.clone();
+    ui.on_use_qr(move || l(TelegramStep::Qr, ""));
     let l = login.clone();
     ui.on_submit_phone(move |_| l(TelegramStep::Code, ""));
     let l = login.clone();

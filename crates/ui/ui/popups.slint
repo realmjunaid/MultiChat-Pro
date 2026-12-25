@@ -1,11 +1,29 @@
-import { Theme, MessageRow, Tick, Clock, Service } from "theme.slint";
-import { Icon, Icons, IconButton, ServiceMark } from "icons.slint";
+import { Theme, Motion, Type, Radius, MessageRow, Tick, Clock, Service } from "theme.slint";
+import { Icon, Icons, IconButton, ServiceMark, Pressable } from "icons.slint";
 
-component Card inherits Rectangle {
-    border-radius: 14px;
-    background: Theme.card;
-    border-width: 1px;
-    border-color: Theme.line;
+// Comes in by a fade and a few pixels; its user adds `rise` to the place.
+export component Card inherits Rectangle {
+    out property <length> rise: (1 - shown) * 6px;
+    property <float> shown;
+    animate shown { duration: Motion.appear; easing: ease-out; }
+    init => { root.shown = 1; }
+    opacity: shown;
+    border-radius: Radius.large;
+    // One flat step instead of a blurred shadow, which is slow without a GPU.
+    Rectangle {
+        x: -1px;
+        y: 1px;
+        width: root.width + 2px;
+        height: root.height + 2px;
+        border-radius: root.border-radius + 1px;
+        background: Theme.shadow;
+    }
+    Rectangle {
+        border-radius: root.border-radius;
+        background: Theme.card;
+        border-width: 1px;
+        border-color: Theme.line;
+    }
     // Clicks beside the buttons must not reach what lies below.
     TouchArea { }
 }
@@ -26,7 +44,7 @@ export component EmojiPanel inherits Card {
         y: 8px + floor(i / 10) * 38px;
         width: 38px;
         height: 38px;
-        border-radius: 8px;
+        border-radius: Radius.small;
         background: touch.has-hover ? Theme.selected : transparent;
         accessible-role: button;
         accessible-label: emoji;
@@ -48,7 +66,7 @@ export component ReactionBar inherits Card {
         x: 6px + i * 42px;
         width: 40px;
         height: 40px;
-        border-radius: 20px;
+        border-radius: self.height / 2;
         background: emoji == root.own || touch.has-hover ? Theme.selected : transparent;
         accessible-role: button;
         accessible-label: emoji;
@@ -66,13 +84,14 @@ component Entry inherits Rectangle {
     in property <color> tint: Theme.text;
     callback clicked;
     height: 40px;
-    border-radius: 10px;
-    background: current || touch.has-hover ? Theme.selected : transparent;
+    border-radius: Radius.small;
+    background: touch.pressed ? Theme.pressed : current || touch.has-hover ? Theme.selected : transparent;
+    animate background { duration: Motion.quick; easing: ease-out; }
     accessible-role: button;
     accessible-label: text;
     accessible-action-default => { root.clicked(); }
     Icon { x: 12px; size: 20px; source: root.icon; colorize: root.tint; }
-    Text { x: 44px; text: root.text; font-size: 14.5px; color: root.tint; }
+    Text { x: 44px; text: root.text; font-size: Type.body; color: root.tint; }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
@@ -188,7 +207,7 @@ export component ReactionList inherits Card {
             y: i * 48px;
             width: root.width - 16px;
             height: 48px;
-            border-radius: 10px;
+            border-radius: Radius.small;
             background: reaction.from-me && touch.has-hover ? Theme.selected : transparent;
             Text {
                 x: 12px;
@@ -196,10 +215,10 @@ export component ReactionList inherits Card {
                 width: parent.width - 60px;
                 text: reaction.name;
                 overflow: elide;
-                font-size: 14.5px;
+                font-size: Type.body;
                 color: Theme.text;
             }
-            if reaction.from-me: Text { x: 12px; y: 27px; text: "Click to remove"; font-size: 12px; color: Theme.muted; }
+            if reaction.from-me: Text { x: 12px; y: 27px; text: "Click to remove"; font-size: Type.small; color: Theme.muted; }
             Text { x: parent.width - 38px; text: reaction.emoji; font-size: 21px; }
             touch := TouchArea {
                 enabled: reaction.from-me;
@@ -210,27 +229,25 @@ export component ReactionList inherits Card {
     }
 }
 
-component DialogButton inherits Rectangle {
+component DialogButton inherits Pressable {
     in property <string> text;
     in property <bool> primary;
     in property <bool> focused;
-    callback clicked;
     width: label.preferred-width + 48px;
     height: 40px;
-    border-radius: 20px;
-    background: primary ? Theme.danger : touch.has-hover ? Theme.hover : transparent;
+    border-radius: self.height / 2;
+    base: primary ? Theme.danger : transparent;
+    over: primary ? Theme.danger.darker(0.08) : Theme.hover;
+    down: primary ? Theme.danger.darker(0.16) : Theme.pressed;
     border-width: focused ? 2px : primary ? 0px : 1px;
     border-color: focused ? Theme.text : Theme.line;
-    accessible-role: button;
     accessible-label: text;
-    accessible-action-default => { root.clicked(); }
     label := Text {
         text: root.text;
-        font-size: 14px;
-        font-weight: 500;
+        font-size: Type.body;
+        font-weight: 600;
         color: !root.primary ? Theme.accent : Theme.dark ? #0a0a0a : white;
     }
-    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
 export component DeleteDialog inherits Rectangle {
@@ -256,13 +273,14 @@ export component DeleteDialog inherits Rectangle {
     }
     TouchArea { clicked => { root.cancel(); } scroll-event(event) => { accept } }
     Card {
+        y: (parent.height - self.height) / 2 + self.rise;
         width: 420px;
         height: 170px;
-        border-radius: 20px;
+        border-radius: Radius.sheet;
         accessible-role: groupbox;
         accessible-label: "Delete message for everyone?";
         Text { x: 28px; y: 26px; text: "Delete message for everyone?"; font-size: 18px; font-weight: 500; color: Theme.text; }
-        Text { x: 28px; y: 58px; text: "This cannot be undone."; font-size: 14px; color: Theme.muted; }
+        Text { x: 28px; y: 58px; text: "This cannot be undone."; font-size: Type.body; color: Theme.muted; }
         HorizontalLayout {
             y: parent.height - 64px;
             height: 40px;

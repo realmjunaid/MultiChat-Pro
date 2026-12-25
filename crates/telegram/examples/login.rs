@@ -1,5 +1,6 @@
 //! Signs in to one account by hand: `login <data folder>`
 //! Asks for the API id and hash (from my.telegram.org), the phone number, the code and the password.
+//! The QR code is only counted as an event: its content is a secret, and this goes on with the phone number.
 //! Prints event kinds only. The folder then holds a session with full access to the account:
 //! log out at the end, or delete the folder and end the session in an official app.
 
@@ -152,6 +153,7 @@ async fn main() -> Result<()> {
     let engine = Engine::new(runtime, folder, Arc::new(Printer(signal)), Arc::new(|_, _| Vec::new()));
     let account = AccountId("t1".to_owned());
     engine.start(&account, ApiKeys { id, hash }).await?;
+    engine.use_phone(&account).await?;
 
     let mut step = None;
     loop {

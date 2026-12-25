@@ -1,5 +1,5 @@
 // Material Icons, Apache-2.0. See icons/NOTICE.txt.
-import { Service, Theme, Tick } from "theme.slint";
+import { Motion, Type, Service, Theme, Tick } from "theme.slint";
 
 export global Icons {
     out property <image> search: @image-url("icons/search.svg");
@@ -57,21 +57,22 @@ export component ServiceMark inherits Rectangle {
     }
 }
 
-export component IconButton inherits Rectangle {
-    in property <image> icon;
-    in property <string> label;
+// Hover, press and keyboard focus for everything that can be clicked.
+export component Pressable inherits Rectangle {
     in property <bool> enabled: true;
-    in property <color> tint: Theme.icon;
-    in property <length> size: 40px;
+    in property <color> base: transparent;
+    in property <color> over: Theme.selected;
+    in property <color> down: Theme.pressed;
+    in property <color> ring: Theme.accent;
     out property <bool> has-hover: touch.has-hover;
     callback clicked;
 
-    width: size;
-    height: size;
-    border-radius: size / 2;
-    background: enabled && (touch.has-hover || keys.has-focus) ? Theme.selected : transparent;
+    // An animated binding starts again whenever something it reads is set, even to the same
+    // value. So it reads the pointer only: a new picture or tick must not make rows move.
+    property <float> heat: touch.has-hover ? 1 : 0;
+    animate heat { duration: Motion.quick; easing: ease-out; }
+    background: !enabled ? base : touch.pressed ? down : over.mix(base, heat);
     accessible-role: button;
-    accessible-label: label;
     accessible-enabled: enabled;
     accessible-action-default => { root.clicked(); }
 
@@ -86,12 +87,46 @@ export component IconButton inherits Rectangle {
             reject
         }
     }
-
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
     }
+    if keys.has-focus: Rectangle {
+        border-radius: root.border-radius;
+        border-width: 2px;
+        border-color: root.ring;
+    }
+}
+
+// Three dots in turn: three small repaints a second, where a spinner needs sixty.
+export component Waiting inherits HorizontalLayout {
+    property <int> step;
+    spacing: 8px;
+    alignment: center;
+    Timer {
+        interval: 320ms;
+        running: Motion.on;
+        triggered => { root.step = mod(root.step + 1, 3); }
+    }
+    for i in 3: Rectangle {
+        width: 9px;
+        height: 9px;
+        border-radius: 4.5px;
+        background: i == root.step ? Theme.accent : Theme.accent.with-alpha(0.3);
+    }
+}
+
+export component IconButton inherits Pressable {
+    in property <image> icon;
+    in property <string> label;
+    in property <color> tint: Theme.icon;
+    in property <length> size: 40px;
+
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    accessible-label: label;
 
     Icon {
         source: root.icon;
@@ -129,6 +164,20 @@ export component Badge inherits Rectangle {
     width: max(self.height, label.preferred-width + (small ? 8px : 10px));
     border-radius: self.height / 2;
     background: Theme.accent;
+    // The count went up just now.
+    in property <bool> fresh;
+    property <bool> moving;
+    property <float> shown: 1;
+    animate shown { duration: root.moving ? Motion.appear : 0ms; easing: ease-out; }
+    function appear() {
+        root.moving = false;
+        root.shown = 0;
+        root.moving = true;
+        root.shown = 1;
+    }
+    init => { if root.fresh { root.appear(); } }
+    changed count => { if root.fresh { root.appear(); } }
+    opacity: shown;
     label := Text {
         text: root.small && root.count > 99 ? "99+" : root.count > 999 ? "999+" : root.count;
         color: Theme.on-accent;

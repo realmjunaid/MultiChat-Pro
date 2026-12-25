@@ -1,5 +1,5 @@
 import { ListView } from "std-widgets.slint";
-import { Theme, MessageRow, QuoteRow } from "theme.slint";
+import { Theme, Motion, Type, Radius, MessageRow, QuoteRow } from "theme.slint";
 import { Icons, IconButton, Avatar } from "icons.slint";
 import { MessageItem } from "message.slint";
 import { Composer, EditBar } from "composer.slint";
@@ -185,7 +185,7 @@ export component Conversation inherits Rectangle {
                 width: parent.width - 100px;
                 text: root.name;
                 overflow: elide;
-                font-size: 16px;
+                font-size: Type.title;
                 font-weight: 500;
                 color: Theme.text;
             }
@@ -195,7 +195,7 @@ export component Conversation inherits Rectangle {
                 width: parent.width - 100px;
                 text: root.subtitle;
                 overflow: elide;
-                font-size: 13px;
+                font-size: Type.note;
                 color: Theme.muted;
             }
             Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
@@ -233,9 +233,20 @@ export component Conversation inherits Rectangle {
                     show-reactions(x, y) => { root.open(Popup.reactions, message, x, y); }
                 }
             }
+            if root.messages.length == 0 && root.name != "": Rectangle {
+                width: none.preferred-width + 32px;
+                height: 34px;
+                border-radius: Radius.small;
+                background: Theme.date-chip;
+                none := Text { text: "No messages here yet"; font-size: Type.note; color: Theme.muted; }
+            }
             if root.below > 160px: Rectangle {
+                property <float> shown;
+                animate shown { duration: Motion.appear; easing: ease-out; }
+                init => { self.shown = 1; }
+                opacity: self.shown;
                 x: parent.width - 60px;
-                y: parent.height - 56px;
+                y: parent.height - 56px + (1 - self.shown) * 6px;
                 width: 42px;
                 height: 42px;
                 border-radius: 21px;
@@ -278,7 +289,7 @@ export component Conversation inherits Rectangle {
     if root.emoji-open: TouchArea { clicked => { root.emoji-open = false; } }
     if root.emoji-open: EmojiPanel {
         x: 12px;
-        y: root.height - composer.height - self.height;
+        y: root.height - composer.height - self.height + self.rise;
         picked(emoji) => { composer.draft += emoji; composer.focus-input(); }
     }
 
@@ -288,7 +299,7 @@ export component Conversation inherits Rectangle {
     }
     if root.popup == Popup.menu: menu := MessageMenu {
         x: root.popup-x.clamp(12px, root.width - self.width - 12px);
-        y: root.popup-y.clamp(70px, max(70px, root.height - self.height - 12px));
+        y: root.popup-y.clamp(70px, max(70px, root.height - self.height - 12px)) + self.rise;
         message: root.target;
         read-only: root.read-only;
         telegram: root.telegram;
@@ -301,19 +312,19 @@ export component Conversation inherits Rectangle {
     if root.popup == Popup.menu || root.popup == Popup.react: ReactionBar {
         x: root.popup-x.clamp(12px, root.width - self.width - 12px);
         // Above the menu, which moves up when it lacks room below.
-        y: max(12px, (root.popup == Popup.menu ? min(root.popup-y, root.height - 190px) : root.popup-y) - 56px);
+        y: max(12px, (root.popup == Popup.menu ? min(root.popup-y, root.height - 190px) : root.popup-y) - 56px) + self.rise;
         own: root.target.own-reaction;
         picked(emoji) => { root.pick(emoji); }
         more => { root.popup = Popup.panel; }
     }
     if root.popup == Popup.panel: EmojiPanel {
         x: root.popup-x.clamp(12px, root.width - self.width - 12px);
-        y: root.popup-y.clamp(12px, root.height - self.height - 12px);
+        y: root.popup-y.clamp(12px, root.height - self.height - 12px) + self.rise;
         picked(emoji) => { root.pick(emoji); }
     }
     if root.popup == Popup.reactions: ReactionList {
         x: root.popup-x.clamp(12px, root.width - self.width - 12px);
-        y: max(12px, root.popup-y - self.height - 6px);
+        y: max(12px, root.popup-y - self.height - 6px) + self.rise;
         message: root.target;
         remove => { root.pick(root.target.own-reaction); }
     }

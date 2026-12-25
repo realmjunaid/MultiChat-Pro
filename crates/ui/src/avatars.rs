@@ -64,6 +64,7 @@ struct State {
     failed: HashMap<String, Instant>,
     listeners: Vec<Weak<dyn Listener>>,
     header: Option<(slint::Weak<AppWindow>, String)>,
+    chats: Option<Rc<Rows<ChatRow>>>,
 }
 
 struct Asked {
@@ -182,10 +183,21 @@ impl Avatars {
     }
 
     /// Model for `AppWindow::set_chats` that looks pictures up as rows come on screen.
+    /// It is the same model every time, so a refresh redraws only the rows that changed.
     pub fn chats(&self, rows: Vec<ChatRow>) -> ModelRc<ChatRow> {
+        let kept = self.0.state.borrow().chats.clone();
+        if let Some(kept) = kept {
+            let before: HashMap<_, _> = kept.items().iter().map(|r| (r.id.clone(), r.unread)).collect();
+            for row in rows.iter().filter(|r| before.get(&r.id).is_some_and(|unread| r.unread > *unread)) {
+                kept.mark_fresh(row);
+            }
+            kept.replace(rows);
+            return kept.into();
+        }
         let rows = Rc::new(Rows::new(rows));
         rows.set_avatars(self.clone());
         self.listen(&rows);
+        self.0.state.borrow_mut().chats = Some(rows.clone());
         rows.into()
     }
 

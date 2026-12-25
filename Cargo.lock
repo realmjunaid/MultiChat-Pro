@@ -355,6 +355,7 @@ dependencies = [
  "app-engine",
  "app-notify",
  "app-store",
+ "app-telegram",
  "chrono",
  "env_logger",
  "image",

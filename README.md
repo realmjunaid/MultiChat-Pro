@@ -9,7 +9,7 @@ A light, native Windows client for several chat accounts at once. Rust and [Slin
 Early development.
 
 - **WhatsApp:** login by QR code, chats, text, replies, reactions, edit, delete, profile pictures, notifications, tray.
-- **Telegram:** in progress, not connected to the window yet.
+- **Telegram:** the same features, with login by QR code or phone number. Tested against a simulated server only so far.
 - **Planned:** contacts, photos and files, voice notes, calls, installer.
 
 ## Build
@@ -21,6 +21,17 @@ cargo run --release -p app-ui
 ```
 
 `--demo` starts the window with made-up data and no connection. `--data <folder>` keeps accounts in another folder than `%LOCALAPPDATA%\Multichat`.
+
+### Telegram key
+
+Telegram asks every app for its own API ID and hash. Create them once at <https://my.telegram.org/apps>, then either type them into the app when it asks, or put them in `telegram-keys.txt` before building:
+
+```
+api_id=
+api_hash=
+```
+
+Git ignores that file. A build made with it contains the key, so do not share that build if the key should stay private.
 
 ## Layout
 

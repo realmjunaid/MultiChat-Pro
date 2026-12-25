@@ -167,6 +167,7 @@ pub fn chat_row<Tz: TimeZone>(chat: &Chat, now: &DateTime<Tz>) -> ChatRow {
         deleted: chat.last_deleted,
         muted: chat.muted_until.is_some_and(|until| until > now.timestamp()),
         avatar: Default::default(),
+        fresh: false,
     }
 }
 
@@ -271,6 +272,7 @@ pub fn message_row<Tz: TimeZone>(
         reaction_summary: reaction_summary(&message.reactions).into(),
         own_reaction: message.reactions.iter().find(|r| r.from_me).map(|r| r.emoji.as_str().into()).unwrap_or_default(),
         avatar: Default::default(),
+        fresh: false,
     }
 }
 

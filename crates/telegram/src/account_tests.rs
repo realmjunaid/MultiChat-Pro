@@ -3,7 +3,8 @@
 use std::sync::atomic::AtomicUsize;
 
 use grammers_mtsender::{InvocationError, RpcError};
-use grammers_session::BoxFuture;
+use app_core::LoginStep;
+use grammers_session::{BoxFuture, Session};
 use grammers_tl_types::{Deserializable, Identifiable, Serializable};
 use tokio::sync::oneshot;
 
@@ -83,6 +84,7 @@ fn usual(kind: u32) -> Answer {
         }
         functions::messages::GetDialogs::CONSTRUCTOR_ID => dialogs(vec![], vec![], vec![], vec![]).to_bytes(),
         functions::account::GetNotifySettings::CONSTRUCTOR_ID => settings(None).to_bytes(),
+        functions::auth::ExportLoginToken::CONSTRUCTOR_ID => token(b"usual", 30).to_bytes(),
         functions::messages::GetMessages::CONSTRUCTOR_ID => page(vec![]).to_bytes(),
         _ => return refused(400, "NOT_SCRIPTED"),
     })
@@ -90,6 +92,10 @@ fn usual(kind: u32) -> Answer {
 
 fn refused(code: i32, message: &str) -> Answer {
     Err(InvocationError::Rpc(RpcError::from(types::RpcError { error_code: code, error_message: message.into() })))
+}
+
+fn token(token: &[u8], seconds: i64) -> enums::auth::LoginToken {
+    types::auth::LoginToken { expires: (now().unwrap() + seconds) as i32, token: token.to_vec() }.into()
 }
 
 fn state(pts: i32) -> enums::updates::State {
@@ -209,7 +215,7 @@ impl App {
     }
 
     async fn until(&self, done: impl Fn(&[Event]) -> bool) -> Vec<Event> {
-        for _ in 0..2000 {
+        for _ in 0..12_000 {
             let seen = self.seen();
             if done(&seen) {
                 return seen;
@@ -311,10 +317,17 @@ impl Bench {
         self.engine.start(&self.id, keys()).await.unwrap();
     }
 
+    /// Not signed in, at the phone number.
+    async fn at_phone() -> Bench {
+        let bench = Bench::new();
+        bench.start().await;
+        bench.engine.use_phone(&bench.id).await.unwrap();
+        bench
+    }
+
     async fn account(&self) -> Arc<Account> {
         let slot = self.engine.slot(&self.id);
-        let account = slot.lock().await.as_ref().unwrap().account.clone();
-        account
+        slot.lock().await.as_ref().unwrap().account.clone()
     }
 
     async fn send(&self, chat: &str, text: &str) -> Message {
@@ -373,14 +386,44 @@ type SendMessage = functions::messages::SendMessage;
 type GetDifference = functions::updates::GetDifference;
 type GetHistory = functions::messages::GetHistory;
 
+/// A password check with the hint "pet".
+fn password(srp_id: i64) -> enums::account::Password {
+    let prime = crate::login::KNOWN_PRIME.as_bytes().chunks(2);
+    let p = prime.map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap()).collect();
+    let method = types::PasswordKdfAlgoSha256Sha256Pbkdf2Hmacsha512iter100000Sha256ModPow {
+        salt1: vec![1; 40],
+        salt2: vec![2; 16],
+        g: 3,
+        p,
+    };
+    types::account::Password {
+        has_recovery: false,
+        has_secure_values: false,
+        has_password: true,
+        current_algo: Some(method.into()),
+        srp_b: Some(vec![5; 256]),
+        srp_id: Some(srp_id),
+        hint: Some("pet".into()),
+        email_unconfirmed_pattern: None,
+        new_algo: enums::PasswordKdfAlgo::Unknown,
+        new_secure_algo: enums::SecurePasswordKdfAlgo::Unknown,
+        secure_random: vec![7; 256],
+        pending_reset_date: None,
+        login_email_pattern: None,
+    }
+    .into()
+}
+
+fn usual_code() -> Event {
+    Event::Qr("tg://login?token=dXN1YWw".into())
+}
+
 // Login
 
 #[tokio::test]
 async fn login_goes_from_the_phone_to_the_chat_list() {
-    let bench = Bench::new();
-    bench.start().await;
-    assert_eq!(bench.app.seen(), [Event::Login(LoginStep::Phone)]);
-    assert!(lock(&bench.server.asked).is_empty(), "nothing is sent before the user enters a number");
+    let bench = Bench::at_phone().await;
+    assert_eq!(bench.app.seen(), [usual_code(), Event::Login(LoginStep::Phone)]);
 
     bench.server.on::<SendCode>(code_sent());
     bench.engine.submit_phone(&bench.id, "+00 (000) 000-01").await.unwrap();
@@ -402,8 +445,7 @@ async fn login_goes_from_the_phone_to_the_chat_list() {
 
 #[tokio::test]
 async fn login_errors_are_told_apart() {
-    let bench = Bench::new();
-    bench.start().await;
+    let bench = Bench::at_phone().await;
     assert_eq!(error(bench.engine.submit_phone(&bench.id, "12").await), Some(Error::WrongPhone));
     for (code, name, expected) in [
         (400, "PHONE_NUMBER_INVALID", Error::WrongPhone),
@@ -414,7 +456,7 @@ async fn login_errors_are_told_apart() {
         bench.server.fail::<SendCode>(code, name);
         assert_eq!(error(bench.engine.submit_phone(&bench.id, "0000000001").await), Some(expected));
     }
-    assert_eq!(bench.app.seen(), [Event::Login(LoginStep::Phone)]);
+    assert_eq!(bench.app.seen(), [usual_code(), Event::Login(LoginStep::Phone)]);
 
     bench.server.on::<SendCode>(code_sent());
     bench.engine.submit_phone(&bench.id, "0000000001").await.unwrap();
@@ -439,8 +481,7 @@ async fn login_errors_are_told_apart() {
 
 #[tokio::test]
 async fn a_number_without_an_account_is_an_error() {
-    let bench = Bench::new();
-    bench.start().await;
+    let bench = Bench::at_phone().await;
     bench.server.on::<SendCode>(code_sent());
     bench.engine.submit_phone(&bench.id, "0000000001").await.unwrap();
     bench.server.on::<SignIn>(types::auth::AuthorizationSignUpRequired { terms_of_service: None }.into());
@@ -451,8 +492,7 @@ async fn a_number_without_an_account_is_an_error() {
 
 #[tokio::test]
 async fn login_moves_to_the_datacenter_of_the_account() {
-    let bench = Bench::new();
-    bench.start().await;
+    let bench = Bench::at_phone().await;
     bench.server.fail::<SendCode>(303, "PHONE_MIGRATE_4");
     bench.server.on::<SendCode>(code_sent());
     bench.engine.submit_phone(&bench.id, "0000000001").await.unwrap();
@@ -462,42 +502,18 @@ async fn login_moves_to_the_datacenter_of_the_account() {
 
 #[tokio::test]
 async fn login_asks_for_the_password_until_it_is_right() {
-    let bench = Bench::new();
-    bench.start().await;
+    let bench = Bench::at_phone().await;
     bench.server.on::<SendCode>(code_sent());
     bench.engine.submit_phone(&bench.id, "0000000001").await.unwrap();
 
-    let prime = crate::login::KNOWN_PRIME.as_bytes().chunks(2);
-    let p = prime.map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap()).collect();
-    let method = types::PasswordKdfAlgoSha256Sha256Pbkdf2Hmacsha512iter100000Sha256ModPow {
-        salt1: vec![1; 40],
-        salt2: vec![2; 16],
-        g: 3,
-        p,
-    };
-    let password = |srp_id| types::account::Password {
-        has_recovery: false,
-        has_secure_values: false,
-        has_password: true,
-        current_algo: Some(method.clone().into()),
-        srp_b: Some(vec![5; 256]),
-        srp_id: Some(srp_id),
-        hint: Some("pet".into()),
-        email_unconfirmed_pattern: None,
-        new_algo: enums::PasswordKdfAlgo::Unknown,
-        new_secure_algo: enums::SecurePasswordKdfAlgo::Unknown,
-        secure_random: vec![7; 256],
-        pending_reset_date: None,
-        login_email_pattern: None,
-    };
     let asks = |wrong| Event::Login(LoginStep::Password { hint: "pet".into(), wrong });
     bench.server.fail::<SignIn>(401, "SESSION_PASSWORD_NEEDED");
-    bench.server.on::<functions::account::GetPassword>(password(1).into());
+    bench.server.on::<functions::account::GetPassword>(password(1));
     bench.engine.submit_code(&bench.id, "1").await.unwrap();
     assert_eq!(bench.app.seen().last(), Some(&asks(false)));
 
     bench.server.fail::<functions::auth::CheckPassword>(400, "PASSWORD_HASH_INVALID");
-    bench.server.on::<functions::account::GetPassword>(password(2).into());
+    bench.server.on::<functions::account::GetPassword>(password(2));
     assert_eq!(error(bench.engine.submit_password(&bench.id, "wrong").await), Some(Error::WrongPassword));
     assert_eq!(bench.app.seen().last(), Some(&asks(true)));
 
@@ -519,6 +535,237 @@ async fn login_asks_for_the_password_until_it_is_right() {
 #[test]
 fn keys_do_not_show() {
     assert!(!format!("{:?}", keys()).contains("not-a-key"));
+}
+
+// Login by QR code. The time is not real here: it jumps to the next thing that waits.
+
+type Export = functions::auth::ExportLoginToken;
+type Import = functions::auth::ImportLoginToken;
+
+fn scanned() -> enums::auth::LoginToken {
+    types::auth::LoginTokenSuccess { authorization: signed_in() }.into()
+}
+
+fn moved(dc_id: i32) -> enums::auth::LoginToken {
+    types::auth::LoginTokenMigrateTo { dc_id, token: b"accepted".to_vec() }.into()
+}
+
+fn codes(seen: &[Event]) -> usize {
+    seen.iter().filter(|event| matches!(event, Event::Qr(_))).count()
+}
+
+fn is_connected(seen: &[Event]) -> bool {
+    matches!(seen.last(), Some(Event::Connected { .. }))
+}
+
+#[tokio::test(start_paused = true)]
+async fn codes_are_renewed_before_they_end() {
+    let bench = Bench::new();
+    bench.server.on::<Export>(token(b"one", 20));
+    bench.server.on::<Export>(token(b"two", 30));
+    let begin = Instant::now();
+    bench.start().await;
+    let code = |text: &str| Event::Qr(format!("tg://login?token={text}"));
+    assert_eq!(bench.app.seen(), [code("b25l")]);
+    let seen = bench.app.until(|seen| seen.len() == 2).await;
+    assert_eq!(seen[1], code("dHdv"));
+    assert!((15..20).contains(&begin.elapsed().as_secs()));
+    let asked = &bench.server.asked::<Export>()[0].1;
+    assert_eq!((asked.api_id, asked.api_hash.as_str()), (1, "not-a-key"));
+    // A second start does not disturb them.
+    bench.start().await;
+    bench.engine.use_qr(&bench.id).await.unwrap();
+    assert_eq!(bench.app.seen().len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_scan_signs_in_at_once() {
+    let bench = Bench::new();
+    bench.start().await;
+    let begin = Instant::now();
+    bench.server.on::<Export>(scanned());
+    bench.server.update(enums::Update::LoginToken);
+    bench.app.until(is_connected).await;
+    assert!(begin.elapsed() < Duration::from_secs(1));
+    assert_eq!(codes(&bench.app.seen()), 1);
+    // The account works on the same connection.
+    bench.server.message(text(20, user_peer(1), "hi"), 2);
+    assert!(bench.engine.use_phone(&bench.id).await.is_err() && bench.engine.use_qr(&bench.id).await.is_err());
+    bench.engine.stop(&bench.id).await;
+    assert_eq!(bench.storage().own(), Some(OWN));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_scan_during_a_renewal_is_not_lost() {
+    // The update comes while the request for the next code is on its way, and that answer is only a code.
+    let bench = Bench::new();
+    bench.start().await;
+    let (open, gate) = oneshot::channel();
+    bench.server.reply::<Export>(Reply::After(gate, Ok(token(b"late", 30).to_bytes())));
+    bench.server.on::<Export>(scanned());
+    while bench.server.asked::<Export>().len() < 2 {
+        sleep(Duration::from_millis(100)).await;
+    }
+    let begin = Instant::now();
+    bench.server.update(enums::Update::LoginToken);
+    open.send(()).unwrap();
+    bench.app.until(is_connected).await;
+    assert!(begin.elapsed() < Duration::from_secs(1));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_scan_is_not_lost_with_the_connection() {
+    let bench = Bench::new();
+    bench.start().await;
+    bench.server.reply::<Export>(Reply::Now(Err(InvocationError::Dropped("gone"))));
+    bench.server.on::<Export>(scanned());
+    let begin = Instant::now();
+    bench.server.push(UpdatesLike::ConnectionClosed);
+    bench.app.until(is_connected).await;
+    assert!(begin.elapsed() < Duration::from_secs(10), "it waited for the next renewal");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_scan_with_two_step_verification_asks_for_the_password() {
+    let bench = Bench::new();
+    bench.start().await;
+    bench.server.fail::<Export>(401, "SESSION_PASSWORD_NEEDED");
+    bench.server.on::<functions::account::GetPassword>(password(1));
+    bench.server.update(enums::Update::LoginToken);
+    let asks = Event::Login(LoginStep::Password { hint: "pet".into(), wrong: false });
+    bench.app.until(|seen| seen.last() == Some(&asks)).await;
+    // No more codes meanwhile.
+    sleep(Duration::from_secs(600)).await;
+    assert_eq!(bench.app.seen(), [usual_code(), asks]);
+    bench.server.on::<functions::auth::CheckPassword>(signed_in());
+    bench.engine.submit_password(&bench.id, "right").await.unwrap();
+    bench.app.until(is_connected).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_accepted_login_moves_to_its_datacenter() {
+    let bench = Bench::new();
+    bench.start().await;
+    bench.server.on::<Export>(moved(4));
+    // The accepted login must survive a failure on the way.
+    bench.server.reply::<Import>(Reply::Now(Err(InvocationError::Dropped("gone"))));
+    bench.server.on::<Import>(scanned());
+    bench.server.update(enums::Update::LoginToken);
+    bench.app.until(is_connected).await;
+    let asked = bench.server.asked::<Import>();
+    assert_eq!(asked.iter().map(|(dc, asked)| (*dc, &asked.token[..])).collect::<Vec<_>>(), [(4, &b"accepted"[..]); 2]);
+    assert_eq!((bench.server.asked::<Export>().len(), lock(&bench.server.hung_up).clone()), (2, vec![2]));
+    bench.engine.stop(&bench.id).await;
+    assert_eq!(bench.storage().home_dc_id().unwrap(), 4);
+}
+
+#[tokio::test(start_paused = true)]
+async fn moving_can_also_end_at_the_password() {
+    let bench = Bench::new();
+    bench.start().await;
+    bench.server.on::<Export>(moved(4));
+    bench.server.fail::<Import>(401, "SESSION_PASSWORD_NEEDED");
+    bench.server.on::<functions::account::GetPassword>(password(1));
+    bench.server.update(enums::Update::LoginToken);
+    bench.app.until(|seen| matches!(seen.last(), Some(Event::Login(LoginStep::Password { .. })))).await;
+    assert_eq!(bench.server.asked::<functions::account::GetPassword>()[0].0, 4);
+}
+
+#[tokio::test(start_paused = true)]
+async fn codes_run_out_until_they_are_wanted_again() {
+    let bench = Bench::new();
+    let begin = Instant::now();
+    bench.start().await;
+    while bench.app.seen().last() != Some(&Event::Disconnected) {
+        assert!(begin.elapsed() < Duration::from_secs(400));
+        sleep(Duration::from_secs(1)).await;
+    }
+    assert!(begin.elapsed() >= Duration::from_secs(300));
+    let shown = codes(&bench.app.seen());
+    assert!((10..=13).contains(&shown), "{shown}");
+    let asked = bench.server.asked::<Export>().len();
+    sleep(Duration::from_secs(3600)).await;
+    assert_eq!((bench.server.asked::<Export>().len(), bench.app.seen().len()), (asked, shown + 1));
+
+    bench.engine.use_qr(&bench.id).await.unwrap();
+    assert_eq!(bench.app.seen().last(), Some(&usual_code()));
+    while bench.app.seen().last() != Some(&Event::Disconnected) {
+        sleep(Duration::from_secs(1)).await;
+    }
+    bench.start().await;
+    assert_eq!(bench.app.seen().last(), Some(&usual_code()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_user_can_switch_between_code_and_phone() {
+    let bench = Bench::at_phone().await;
+    let asked = bench.server.asked::<Export>().len();
+    sleep(Duration::from_secs(600)).await;
+    assert_eq!(bench.app.seen(), [usual_code(), Event::Login(LoginStep::Phone)], "no codes at the phone number");
+    // `start` leaves the user there.
+    bench.start().await;
+    assert_eq!(bench.server.asked::<Export>().len(), asked);
+    bench.server.on::<SendCode>(code_sent());
+    bench.engine.submit_phone(&bench.id, "0000000001").await.unwrap();
+
+    bench.engine.use_qr(&bench.id).await.unwrap();
+    assert_eq!(bench.app.seen().last(), Some(&usual_code()));
+    bench.engine.use_phone(&bench.id).await.unwrap();
+    assert_eq!(bench.app.seen().last(), Some(&Event::Login(LoginStep::Phone)));
+    bench.server.on::<SendCode>(code_sent());
+    bench.engine.submit_phone(&bench.id, "0000000001").await.unwrap();
+    bench.server.on::<SignIn>(signed_in());
+    bench.engine.submit_code(&bench.id, "1").await.unwrap();
+    bench.app.until(is_connected).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_code_on_its_way_is_not_shown_after_a_switch() {
+    let bench = Bench::new();
+    let (open, gate) = oneshot::channel();
+    bench.server.reply::<Export>(Reply::After(gate, Ok(token(b"late", 30).to_bytes())));
+    let starting = {
+        let (engine, id) = (bench.engine.clone(), bench.id.clone());
+        tokio::spawn(async move { engine.start(&id, keys()).await })
+    };
+    while bench.server.asked::<Export>().is_empty() {
+        sleep(Duration::from_millis(5)).await;
+    }
+    bench.engine.use_phone(&bench.id).await.unwrap();
+    open.send(()).unwrap();
+    starting.await.unwrap().unwrap();
+    sleep(Duration::from_secs(60)).await;
+    assert_eq!(bench.app.seen(), [Event::Login(LoginStep::Phone)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn wrong_keys_are_an_error_and_others_can_follow() {
+    let bench = Bench::new();
+    bench.server.fail::<Export>(400, "API_ID_INVALID");
+    assert_eq!(error(bench.engine.start(&bench.id, keys()).await), Some(Error::BadKeys));
+    assert_eq!(bench.app.seen(), []);
+    let other = ApiKeys { id: 2, hash: "other".into() };
+    bench.engine.start(&bench.id, other).await.unwrap();
+    assert_eq!(bench.app.seen(), [usual_code()]);
+    assert_eq!(bench.server.asked::<Export>()[1].1.api_id, 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn codes_wait_for_the_connection() {
+    let bench = Bench::new();
+    for _ in 0..3 {
+        bench.server.reply::<Export>(Reply::Now(Err(InvocationError::Dropped("gone"))));
+    }
+    let begin = Instant::now();
+    bench.start().await;
+    assert_eq!(bench.app.seen(), []);
+    bench.app.until(|seen| *seen == [usual_code()]).await.len();
+    assert!(begin.elapsed() >= Duration::from_secs(15));
+    // Stopping needs no patience.
+    let begin = Instant::now();
+    bench.engine.stop(&bench.id).await;
+    assert!(begin.elapsed() < Duration::from_secs(1));
+    assert_eq!(bench.app.seen(), [usual_code()]);
 }
 
 // Chat list
@@ -977,7 +1224,7 @@ async fn stop_ends_quietly_and_logout_forgets_the_session() {
     assert!(storage.own().is_none() && storage.known(Peer::User(1)).unwrap().is_none());
     drop(storage);
     bench.start().await;
-    assert_eq!(bench.app.seen(), [Event::LoggedOut, Event::Login(LoginStep::Phone)]);
+    assert_eq!(bench.app.seen(), [Event::LoggedOut, usual_code()]);
 }
 
 #[tokio::test]
@@ -998,7 +1245,7 @@ async fn a_session_ended_elsewhere_is_reported_once() {
     bench.server.push(UpdatesLike::MalformedUpdates);
     bench.app.until(|seen| seen == [Event::LoggedOut]).await;
     bench.start().await;
-    assert_eq!(bench.app.seen(), [Event::LoggedOut, Event::Login(LoginStep::Phone)]);
+    assert_eq!(bench.app.seen(), [Event::LoggedOut, usual_code()]);
 }
 
 // On request

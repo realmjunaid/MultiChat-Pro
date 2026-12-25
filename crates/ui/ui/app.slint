@@ -1,5 +1,5 @@
 import { Palette } from "std-widgets.slint";
-import { Theme, Tick, Connection, ChatFilter, AccountRow, ChatRow, MessageRow, QuoteRow, ReactionRow, Clock, Service, TelegramStep } from "theme.slint";
+import { Theme, Motion, Type, Radius, Tick, Connection, ChatFilter, AccountRow, ChatRow, MessageRow, QuoteRow, ReactionRow, Clock, Service, TelegramStep } from "theme.slint";
 import { Rail } from "rail.slint";
 import { ChatList } from "chat_list.slint";
 import { Conversation } from "conversation.slint";
@@ -57,6 +57,9 @@ export component AppWindow inherits Window {
     // WhatsApp.
     callback add-account();
     callback add-telegram-account();
+    // From the QR code to the phone number and back; use-qr also asks for a new code.
+    callback use-phone();
+    callback use-qr();
     // The values are secrets: not kept in the window, and not for a log.
     callback submit-api-keys(/* id */ string, /* hash */ string);
     callback submit-phone(string);
@@ -125,9 +128,15 @@ export component AppWindow inherits Window {
     min-height: 480px;
     background: Theme.panel;
     default-font-family: "Segoe UI";
-    default-font-size: 14px;
+    default-font-size: Type.body;
 
-    init => { Theme.dark = root.dark; }
+    // False follows Windows' "animation effects" being off.
+    in property <bool> animations: true;
+    changed animations => { Motion.on = root.animations; }
+    init => {
+        Theme.dark = root.dark;
+        Motion.on = root.animations;
+    }
     changed dark => {
         Theme.dark = root.dark;
         if (Palette.color-scheme == ColorScheme.dark) != root.dark {
@@ -139,14 +148,18 @@ export component AppWindow inherits Window {
     changed selected-chat => {
         if root.selected-chat == "" {
             conversation.reset();
-            // The login form takes the focus itself.
-            if !(root.logged-out && root.telegram) { scope.focus(); }
+            if !root.login-form { scope.focus(); }
         }
     }
 
     property <bool> telegram: accounts[selected-account].service == Service.telegram;
     property <bool> logged-out: connection == Connection.logged-out && selected-chat == "";
     property <bool> show-qr: logged-out && !telegram;
+    // A form takes the focus itself, and must give it back.
+    property <bool> login-form: logged-out && telegram && telegram-step != TelegramStep.qr && telegram-step != TelegramStep.busy;
+    changed login-form => {
+        if !root.login-form && root.selected-chat == "" { scope.focus(); }
+    }
     property <bool> add-open;
     property <length> add-x;
     property <length> add-y;
@@ -250,6 +263,10 @@ export component AppWindow inherits Window {
                 if root.logged-out && root.telegram: TelegramLogin {
                     account: root.accounts[root.selected-account].id;
                     step <=> root.telegram-step;
+                    qr: root.qr;
+                    again: root.chats.length > 0;
+                    use-phone => { root.use-phone(); }
+                    use-qr => { root.use-qr(); }
                     error: root.telegram-error;
                     hint: root.telegram-hint;
                     submit-api-keys(id, hash) => { root.submit-api-keys(id, hash); }
@@ -263,11 +280,15 @@ export component AppWindow inherits Window {
         // Slint reaches the clipboard only through a text input.
         clipboard := TextInput { visible: false; width: 0px; height: 0px; single-line: false; }
         if root.notice != "": Rectangle {
+            property <float> shown;
+            animate shown { duration: Motion.appear; easing: ease-out; }
+            init => { self.shown = 1; }
+            opacity: self.shown;
             x: 84px;
-            y: root.height - self.height - 24px;
+            y: root.height - self.height - 24px + (1 - self.shown) * 8px;
             width: min(notice-text.preferred-width + 40px, 460px);
             height: 48px;
-            border-radius: 12px;
+            border-radius: Radius.medium;
             background: Theme.notice;
             accessible-role: text;
             accessible-label: root.notice;
@@ -276,14 +297,14 @@ export component AppWindow inherits Window {
                 width: parent.width - 40px;
                 text: root.notice;
                 overflow: elide;
-                font-size: 14px;
+                font-size: Type.body;
                 color: white;
             }
         }
         if root.add-open: TouchArea { clicked => { root.close-add(); } }
         if root.add-open: AddMenu {
             x: root.add-x;
-            y: min(root.add-y, root.height - self.height - 12px);
+            y: min(root.add-y, root.height - self.height - 12px) + self.rise;
             close => { root.close-add(); }
             chosen(service) => {
                 root.close-add();

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use app_core::{AccountId, Avatar, ChatId, Delivery, Event, EventSink, Kind, LoginStep, Message, MessageKey, Quote};
+use app_core::{AccountId, Avatar, ChatId, Delivery, Event, EventSink, Kind, Message, MessageKey, Quote};
 use grammers_session::updates::UpdatesLike;
 use grammers_tl_types::{RemoteCall, enums, functions, types};
 use tokio::sync::{mpsc, watch};
@@ -16,6 +16,7 @@ use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 use crate::login::Stage;
 use crate::map::{self, Peer, People, View};
+use crate::qr::Way;
 use crate::outbox::{Outbox, first_id, new_random, random_of};
 use crate::session::{Known, Storage, StoredReaction};
 use crate::wire::{Dial, Fault, Line, Link};
@@ -65,9 +66,12 @@ pub(crate) struct Account {
     pub storage: Arc<Storage>,
     pub link: Link,
     pub stage: tokio::sync::Mutex<Stage>,
-    turn: tokio::sync::Mutex<Turn>,
+    pub way: watch::Sender<Way>,
+    pub turn: tokio::sync::Mutex<Turn>,
     /// The updates of the line opened at the start, until the login is done.
-    updates: Mutex<Option<mpsc::Receiver<UpdatesLike>>>,
+    pub updates: tokio::sync::Mutex<Option<mpsc::Receiver<UpdatesLike>>>,
+    /// Shows login codes.
+    pub coder: Mutex<Option<JoinHandle<()>>>,
     runner: Mutex<Option<JoinHandle<()>>>,
     follower: Mutex<Option<JoinHandle<()>>>,
     stop: watch::Sender<bool>,
@@ -87,7 +91,7 @@ pub(crate) struct Running {
     pub account: Arc<Account>,
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -108,8 +112,10 @@ impl Running {
             link: Link::new(storage.clone(), wire, stopping),
             storage,
             stage: tokio::sync::Mutex::new(if signed_in { Stage::Done } else { Stage::Phone }),
+            way: watch::Sender::new(if signed_in { Way::Typed } else { Way::CodesEnded }),
             turn: Default::default(),
-            updates: Mutex::new(Some(updates)),
+            updates: tokio::sync::Mutex::new(Some(updates)),
+            coder: Mutex::default(),
             runner: Mutex::new(Some(runner)),
             follower: Mutex::default(),
             stop,
@@ -121,14 +127,10 @@ impl Running {
             pictures: Pace::default(),
             files: Mutex::default(),
         });
-        let running = Running { account };
         if signed_in {
-            running.account.follow();
-        } else if let Err(error) = running.account.emit(vec![Event::Login(LoginStep::Phone)]).await {
-            running.close().await;
-            return Err(error);
+            account.follow();
         }
-        Ok(running)
+        Ok(Running { account })
     }
 
     /// Returns after the last event of this account was handled and its session file was closed.
@@ -141,6 +143,13 @@ impl Running {
     async fn close_and(self, forget: bool) -> Result<()> {
         let account = self.account;
         account.stop.send_replace(true);
+        // First this one, because it may start the follower.
+        let coder = lock(&account.coder).take();
+        if let Some(coder) = coder
+            && coder.await.is_err()
+        {
+            log::error!("login task failed");
+        }
         let follower = lock(&account.follower).take();
         if let Some(follower) = follower
             && follower.await.is_err()
@@ -192,7 +201,7 @@ async fn emit(sink: Arc<dyn EventSink>, id: AccountId, events: Vec<Event>) -> Re
         .map_err(|_| anyhow!("event sink panicked"))?
 }
 
-fn now() -> Result<i64> {
+pub(crate) fn now() -> Result<i64> {
     Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs().try_into()?)
 }
 
@@ -287,7 +296,7 @@ impl Account {
     }
 
     /// Ends the current line and waits for it.
-    async fn hang_up(&self) {
+    pub async fn hang_up(&self) {
         self.link.wire().quit();
         let runner = lock(&self.runner).take();
         if let Some(mut runner) = runner
@@ -302,7 +311,7 @@ impl Account {
         self.emit_in(&mut *self.turn.lock().await, events).await
     }
 
-    async fn emit_in(&self, turn: &mut Turn, events: Vec<Event>) -> Result<()> {
+    pub async fn emit_in(&self, turn: &mut Turn, events: Vec<Event>) -> Result<()> {
         ensure!(!turn.closed, "account is stopped");
         if events.is_empty() {
             return Ok(());
@@ -993,7 +1002,7 @@ fn history(peer: enums::InputPeer, offset_id: i32, limit: i32) -> functions::mes
     functions::messages::GetHistory { peer, offset_id, offset_date: 0, add_offset: 0, limit, max_id: 0, min_id: 0, hash: 0 }
 }
 
-fn updates_of(answer: &enums::Updates) -> &[enums::Update] {
+pub(crate) fn updates_of(answer: &enums::Updates) -> &[enums::Update] {
     match answer {
         enums::Updates::Updates(all) => &all.updates,
         enums::Updates::Combined(all) => &all.updates,

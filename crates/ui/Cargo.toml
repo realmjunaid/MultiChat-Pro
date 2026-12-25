@@ -11,6 +11,7 @@ femtovg = ["slint/renderer-femtovg"]
 app-core.workspace = true
 app-store.workspace = true
 app-engine.workspace = true
+app-telegram.workspace = true
 app-notify.workspace = true
 anyhow.workspace = true
 log.workspace = true

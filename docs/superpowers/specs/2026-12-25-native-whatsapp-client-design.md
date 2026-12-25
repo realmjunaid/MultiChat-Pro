@@ -5,6 +5,8 @@ Obostha: approved (2026-12-25)
 
 **App er naam: MultiChat Pro** (user er decision, 2026-12-25). Data folder er naam `Multichat`-i thakbe, jate purono login na haray.
 
+**Look (user er decision, 2026-12-25):** premium, polished, animated. Animation chhoto ar halka: bose thakle CPU pray 0%, Windows er animation setting bondho thakle app eo bondho.
+
 ## Ki banacchi, keno
 
 Windows er jonno ekta WhatsApp client, jekhane eksathe koyekta account live thakbe, kintu RAM khub kom lagbe. WhatsApp Web UI bebohar korle 3 account e anumanik 0.8-1.4 GB lagto, tai native UI bechhe neya hoyeche.

@@ -12,9 +12,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use app_core::{AccountId, ChatId, Delivery, Event, EventSink, Kind, Message, Quote};
+use app_core::{AccountId, ChatId, Delivery, Event, EventSink, Kind, LoginStep, Message, Quote};
 use app_ui::{
-    Connection, Tick,
+    Connection, Service, TelegramStep, Tick,
     app::{Host, Shared, attach, go_to},
 };
 use headless::App;
@@ -45,6 +45,7 @@ impl Joined {
                     let text = text.map_or("cleared".into(), |(title, body)| format!("{title}: {body}"));
                     drop(alert.send(format!("{} {} {text}", account.0, chat.0)));
                 }),
+                keys: None,
                 online: false,
             };
             shared = Some(attach(ui, host).unwrap());
@@ -319,4 +320,82 @@ fn quotes_name_their_author_and_failed_changes_are_reported() {
     assert_eq!(ui.get_notice(), "Only text messages can be edited.");
     ui.invoke_delete_message("1".into(), photo.sender.as_str().into());
     assert_eq!(ui.get_notice(), "Message not deleted. Check your connection.");
+}
+
+#[test]
+fn telegram_asks_for_its_keys_once_and_then_only_for_a_scan() {
+    let root = tempfile::tempdir().unwrap();
+    accounts(root.path(), &["t2", "a1"]);
+    let hash = "0123456789abcdef0123456789abcdef";
+    // Each start of the app needs a thread of its own: Slint allows one window per thread here.
+    let start = |check: fn(Joined, &str)| {
+        std::thread::scope(|s| s.spawn(|| check(Joined::new(root.path(), || true), hash)).join().unwrap());
+    };
+    start(|j, hash| {
+        let services: Vec<_> = j.app.ui.get_accounts().iter().map(|a| a.service).collect();
+        assert_eq!(services, [Service::WhatsApp, Service::Telegram]);
+
+        let ui = &j.app.ui;
+        ui.invoke_select_account(1);
+        assert_eq!(ui.get_telegram_step(), TelegramStep::ApiKeys);
+        ui.invoke_submit_api_keys("12345".into(), "too short".into());
+        assert_eq!(ui.get_telegram_step(), TelegramStep::ApiKeys);
+        assert_ne!(ui.get_telegram_error(), "");
+        ui.invoke_submit_api_keys("12345".into(), hash.into());
+        assert_eq!((ui.get_telegram_step(), ui.get_telegram_error().as_str()), (TelegramStep::Qr, ""));
+    });
+    let file = std::fs::read(root.path().join("telegram.keys")).unwrap();
+    assert!(!file.windows(hash.len()).any(|part| part == hash.as_bytes()));
+
+    start(|j, _| {
+        j.app.ui.invoke_select_account(1);
+        assert_eq!(j.app.ui.get_telegram_step(), TelegramStep::Qr);
+    });
+}
+
+#[test]
+fn telegram_login_follows_the_engine_step_by_step() {
+    let root = tempfile::tempdir().unwrap();
+    accounts(root.path(), &["t1"]);
+    let j = Joined::new(root.path(), || true);
+    let ui = &j.app.ui;
+    j.emit("t1", Event::Qr("tg://login?token=abc".into()));
+    j.until("QR", |app| app.ui.get_qr().size().width > 0);
+    assert_eq!(ui.get_telegram_step(), TelegramStep::Qr);
+
+    // The codes ran out; new ones are asked for by themselves while the user looks.
+    j.emit("t1", Event::Disconnected);
+    j.until("no code", |app| app.ui.get_qr().size().width == 0);
+    assert_eq!((ui.get_connection(), ui.get_telegram_step()), (Connection::LoggedOut, TelegramStep::Qr));
+
+    j.emit("t1", Event::Login(LoginStep::Password { hint: "the usual".into(), wrong: false }));
+    j.until("password", |app| app.ui.get_telegram_step() == TelegramStep::Password);
+    assert_eq!(ui.get_telegram_hint(), "the usual");
+    assert_eq!(ui.get_qr().size().width, 0);
+
+    j.emit("t1", Event::Connected { own_jid: "1@user.tg".into() });
+    j.until("connected", |app| app.ui.get_connection() == Connection::Connected);
+    ui.invoke_add_telegram_account();
+    assert_eq!(ui.get_accounts().row_data(1).unwrap().id, "t2");
+}
+
+#[test]
+fn telegram_messages_get_their_final_id_and_channels_are_read_only() {
+    let root = tempfile::tempdir().unwrap();
+    accounts(root.path(), &["t1"]);
+    let j = Joined::new(root.path(), || true);
+    let sent = message("r77", "5@user.tg", 100, true);
+    j.emit("t1", Event::Message(sent.clone()));
+    j.emit("t1", Event::Message(message("9", "6@channel.tg", 90, false)));
+    j.until("chats", |app| app.ui.get_chats().row_count() == 2);
+    j.open("5@user.tg");
+    assert!(!j.app.ui.get_chat_read_only());
+    j.emit("t1", Event::Renumbered { target: sent.key(), id: "42".into() });
+    j.emit("t1", Event::Message(Message { id: "42".into(), delivery: Delivery::Sent, ..sent }));
+    j.until("one message, sent", |app| {
+        let rows: Vec<_> = app.ui.get_messages().iter().collect();
+        rows.len() == 1 && rows[0].id == "42" && rows[0].tick == Tick::Sent
+    });
+    j.open("6@channel.tg");
+    assert!(j.app.ui.get_chat_read_only());
 }

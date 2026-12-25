@@ -2,12 +2,12 @@
 
 mod headless;
 
-use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
+use std::{cell::RefCell, collections::BTreeSet, rc::Rc, time::Duration};
 
 use app_ui::{ChatRow, MessageRow, Service, TelegramStep, Tick};
 use headless::App;
 use slint::{
-    Model, ModelNotify, ModelRc, ModelTracker,
+    ComponentHandle, Model, ModelNotify, ModelRc, ModelTracker,
     platform::{Key, PointerEventButton},
 };
 
@@ -393,7 +393,7 @@ fn telegram_login_by_keyboard_leaves_no_secret_behind() {
     app.key("h");
     app.key(Key::Return);
     assert_eq!(*seen.borrow(), ["1", "h"]);
-    assert_eq!(app.ui.get_telegram_step(), TelegramStep::Busy);
+    assert_eq!(app.ui.get_telegram_step(), TelegramStep::Qr);
     app.key(Key::Return);
     assert_eq!(seen.borrow().len(), 2, "submitted once");
 
@@ -440,6 +440,41 @@ fn what_is_typed_for_one_telegram_account_does_not_stay_for_another() {
     app.key("h");
     app.key(Key::Return);
     assert_eq!(*seen.borrow(), ["2", "h"]);
+}
+
+#[test]
+fn after_the_keys_telegram_shows_a_code_and_the_phone_is_a_fallback() {
+    let app = App::demo(1200, 760);
+    app.ui.invoke_add_telegram_account();
+    app.settle();
+    for key in ["1", "\n", "h", "\n"] {
+        app.key(key);
+    }
+    assert_eq!(app.ui.get_telegram_step(), TelegramStep::Qr);
+    wait(&app);
+    // The link under the code.
+    app.click(830., 598., PointerEventButton::Left);
+    wait(&app);
+    assert_eq!(app.ui.get_telegram_step(), TelegramStep::Phone);
+    app.ui.set_telegram_step(TelegramStep::Qr);
+    app.settle();
+    // The keys are known now, and the shortcuts work without a form.
+    app.ui.invoke_add_telegram_account();
+    app.settle();
+    assert_eq!(app.ui.get_telegram_step(), TelegramStep::Qr);
+    app.with_modifier(Key::Control, "1");
+    assert_eq!(app.ui.get_selected_account(), 0);
+}
+
+#[test]
+fn leaving_a_login_form_gives_the_keys_back() {
+    let app = App::demo(1200, 760);
+    app.ui.invoke_add_telegram_account();
+    app.settle();
+    app.with_modifier(Key::Control, "1");
+    assert_eq!(app.ui.get_selected_account(), 0);
+    app.with_modifier(Key::Control, "2");
+    assert_eq!(app.ui.get_selected_account(), 1);
 }
 
 #[test]
@@ -527,6 +562,70 @@ impl Model for Counting {
     fn model_tracker(&self) -> &dyn ModelTracker {
         &self.notify
     }
+}
+
+#[test]
+fn a_live_message_moves_in_and_an_opened_chat_does_not() {
+    let app = App::demo(1200, 760);
+    app.ui.set_animations(true);
+    open(&app, 1);
+    app.advance(Duration::ZERO);
+    app.advance(Duration::from_secs(1));
+    assert!(!app.ui.window().has_active_animations());
+
+    open(&app, 0);
+    let opened = conversation(&app);
+    app.advance(Duration::from_secs(1));
+    assert!(opened == conversation(&app), "a chat is complete at once");
+
+    app.ui.invoke_send("Hello".into());
+    app.settle();
+    let first = conversation(&app);
+    app.advance(Duration::from_secs(1));
+    let done = conversation(&app);
+    assert!(first != done, "a new message moves in");
+    assert!(!app.ui.window().has_active_animations(), "nothing runs when idle");
+
+    app.ui.set_animations(false);
+    app.settle();
+    app.ui.set_about_open(true);
+    app.settle();
+    // Only the dialog: behind it the caret blinks.
+    let dialog = || -> Vec<_> {
+        let picture = app.snapshot();
+        (250..500).flat_map(|y| picture.as_slice()[y * 1200 + 450..y * 1200 + 750].to_vec()).collect()
+    };
+    let first = dialog();
+    app.advance(Duration::from_secs(1));
+    assert!(first == dialog(), "off means off");
+}
+
+#[test]
+fn a_changed_row_starts_no_animation() {
+    let app = App::demo(1200, 760);
+    app.ui.set_animations(true);
+    open(&app, 0);
+    app.advance(Duration::ZERO);
+    app.advance(Duration::from_secs(1));
+    let chats = Rc::new(slint::VecModel::from_iter(app.ui.get_chats().iter()));
+    let messages = Rc::new(slint::VecModel::from_iter(app.ui.get_messages().iter()));
+    app.ui.set_chats(chats.clone().into());
+    app.ui.set_messages(messages.clone().into());
+    app.settle();
+    app.advance(Duration::from_secs(1));
+    assert!(!app.ui.window().has_active_animations());
+    for row in 0..chats.row_count() {
+        let mut chat = chats.row_data(row).unwrap();
+        chat.preview = "x".into();
+        chats.set_row_data(row, chat);
+    }
+    for row in 0..messages.row_count() {
+        let mut message = messages.row_data(row).unwrap();
+        message.tick = Tick::Read;
+        messages.set_row_data(row, message);
+    }
+    app.settle();
+    assert!(!app.ui.window().has_active_animations(), "a tick or a picture must cost one frame only");
 }
 
 #[test]

@@ -12,6 +12,7 @@ use app_notify::Notifier;
 use app_ui::{
     AppWindow, Tray, app, demo,
     desktop::{self, Summons},
+    service,
 };
 use slint::ComponentHandle;
 
@@ -23,6 +24,7 @@ fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args.iter().any(|a| a == "--demo") {
         let ui = AppWindow::new()?;
+        ui.set_animations(desktop::animations());
         demo::attach(&ui)?;
         return Ok(ui.run()?);
     }
@@ -49,6 +51,7 @@ fn main() -> Result<()> {
 fn run(root: PathBuf, summons: Option<Summons>) -> Result<()> {
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
     let ui = AppWindow::new()?;
+    ui.set_animations(desktop::animations());
     let window = ui.as_weak();
     let notifier = Notifier::new(APP_ID, &ui.get_app_name(), move |account, chat| {
         let (account, chat) = (AccountId(account.into()), ChatId(chat.into()));
@@ -69,6 +72,7 @@ fn run(root: PathBuf, summons: Option<Summons>) -> Result<()> {
                 Some((title, body)) => notifier.show(&account.0, &chat.0, title, body),
                 None => notifier.clear(&account.0, &chat.0),
             }),
+            keys: service::built_in_keys(),
             online: true,
         },
     )?;
@@ -95,6 +99,8 @@ fn run(root: PathBuf, summons: Option<Summons>) -> Result<()> {
 }
 
 fn show(ui: &AppWindow) {
+    // The setting may have changed while the app was in the tray.
+    ui.set_animations(desktop::animations());
     if ui.show().is_err() {
         log::error!("the window could not be shown");
     }
@@ -110,6 +116,7 @@ fn start_log(root: &Path) -> Result<()> {
         .filter_module("app_ui", log::LevelFilter::Info)
         .filter_module("app_engine", log::LevelFilter::Info)
         .filter_module("app_store", log::LevelFilter::Info)
+        .filter_module("app_telegram", log::LevelFilter::Info)
         .filter_module("app_notify", log::LevelFilter::Info)
         .target(env_logger::Target::Pipe(Box::new(file)))
         .init();

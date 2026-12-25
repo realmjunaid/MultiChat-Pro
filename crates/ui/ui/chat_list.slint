@@ -1,29 +1,26 @@
 import { ListView } from "std-widgets.slint";
-import { Theme, ChatRow, ChatFilter, Connection, Tick } from "theme.slint";
-import { Icon, Icons, IconButton, Avatar, Badge, TickIcon } from "icons.slint";
+import { Theme, Motion, Type, Radius, ChatRow, ChatFilter, Connection, Tick } from "theme.slint";
+import { Icon, Icons, IconButton, Avatar, Badge, TickIcon, Pressable } from "icons.slint";
 
-component Chip inherits Rectangle {
+component Chip inherits Pressable {
     in property <string> text;
     in property <bool> on;
-    callback clicked;
     height: 32px;
     width: label.preferred-width + 24px;
-    border-radius: 16px;
+    border-radius: self.height / 2;
     border-width: on ? 0px : 1px;
     border-color: Theme.line;
-    background: on ? Theme.chip-on : touch.has-hover ? Theme.hover : transparent;
-    accessible-role: button;
+    base: on ? Theme.chip-on : transparent;
+    over: on ? Theme.chip-on : Theme.hover;
     accessible-label: text;
     accessible-checkable: true;
     accessible-checked: on;
-    accessible-action-default => { root.clicked(); }
     label := Text {
         text: root.text;
-        font-size: 14px;
+        font-size: Type.body;
         font-weight: 500;
         color: root.on ? Theme.chip-on-text : Theme.muted;
     }
-    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
 component ChatItem inherits Rectangle {
@@ -43,8 +40,11 @@ component ChatItem inherits Rectangle {
         x: 10px;
         width: parent.width - 20px;
         height: 72px;
-        border-radius: 12px;
-        background: root.selected ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
+        border-radius: Radius.medium;
+        // Reads the pointer only, see Pressable.
+        property <float> heat: touch.has-hover ? 1 : 0;
+        animate heat { duration: Motion.quick; easing: ease-out; }
+        background: touch.pressed ? Theme.pressed : root.selected ? Theme.selected : Theme.hover.with-alpha(self.heat);
 
         Avatar {
             x: 10px;
@@ -58,7 +58,7 @@ component ChatItem inherits Rectangle {
             width: parent.width - self.x - time.width - 18px;
             text: root.chat.name;
             overflow: elide;
-            font-size: 16px;
+            font-size: Type.title;
             color: Theme.text;
         }
         time := Text {
@@ -66,7 +66,7 @@ component ChatItem inherits Rectangle {
             y: 17px;
             width: self.preferred-width;
             text: root.chat.time;
-            font-size: 12px;
+            font-size: Type.small;
             font-weight: root.chat.unread > 0 ? 600 : 400;
             color: root.chat.unread > 0 ? Theme.accent : Theme.muted;
         }
@@ -98,7 +98,7 @@ component ChatItem inherits Rectangle {
             text: root.chat.sender + root.chat.preview;
             font-italic: root.chat.deleted;
             overflow: elide;
-            font-size: 14px;
+            font-size: Type.body;
             color: Theme.muted;
         }
         badge := Badge {
@@ -106,6 +106,7 @@ component ChatItem inherits Rectangle {
             x: parent.width - self.width - 10px;
             y: 39px;
             count: root.chat.unread;
+            fresh: root.chat.fresh;
         }
     }
 }
@@ -139,7 +140,7 @@ export component ChatList inherits Rectangle {
             Text {
                 x: 20px;
                 text: root.title;
-                font-size: 22px;
+                font-size: Type.heading;
                 font-weight: 700;
                 color: Theme.text;
             }
@@ -166,7 +167,7 @@ export component ChatList inherits Rectangle {
                 y: 2px;
                 width: parent.width - 40px;
                 height: 48px;
-                border-radius: 12px;
+                border-radius: Radius.medium;
                 background: Theme.dark ? #3a2c12 : #fdefc8;
                 Icon {
                     x: 14px;
@@ -178,7 +179,7 @@ export component ChatList inherits Rectangle {
                     x: 46px;
                     width: parent.width - 58px;
                     overflow: elide;
-                    font-size: 14px;
+                    font-size: Type.body;
                     color: Theme.text;
                     text: root.connection == Connection.connecting ? "Connecting…"
                         : root.connection == Connection.offline ? "No connection. Messages will wait."
@@ -197,7 +198,7 @@ export component ChatList inherits Rectangle {
             Rectangle {
                 x: 20px;
                 width: parent.width - 40px;
-                border-radius: 20px;
+                border-radius: self.height / 2;
                 background: Theme.field;
                 border-width: input.has-focus ? 2px : 0px;
                 border-color: Theme.accent;
@@ -207,7 +208,7 @@ export component ChatList inherits Rectangle {
                     x: 46px;
                     width: parent.width - 60px;
                     text: "Search";
-                    font-size: 15px;
+                    font-size: Type.input;
                     color: Theme.muted;
                 }
                 input := TextInput {
@@ -215,7 +216,7 @@ export component ChatList inherits Rectangle {
                     width: parent.width - 86px;
                     height: 100%;
                     vertical-alignment: center;
-                    font-size: 15px;
+                    font-size: Type.input;
                     color: Theme.text;
                     accessible-role: text-input;
                     accessible-label: "Search chats";
@@ -261,13 +262,39 @@ export component ChatList inherits Rectangle {
                     clicked => { root.select(chat.id); }
                 }
             }
-            if root.chats.length == 0: Text {
-                y: 48px;
+            if root.chats.length == 0: VerticalLayout {
+                y: 40px;
                 width: 100%;
-                horizontal-alignment: center;
-                text: root.query != "" || root.filter != ChatFilter.all ? "No chats found" : "No chats yet";
-                font-size: 14px;
-                color: Theme.muted;
+                height: self.preferred-height;
+                spacing: 6px;
+                HorizontalLayout {
+                    alignment: center;
+                    padding-bottom: 8px;
+                    Rectangle {
+                        width: 56px;
+                        height: 56px;
+                        border-radius: 28px;
+                        background: Theme.field;
+                        Icon { size: 26px; source: parent.searching ? Icons.search : Icons.chat; colorize: Theme.muted; }
+                        property <bool> searching: root.query != "" || root.filter != ChatFilter.all;
+                    }
+                }
+                Text {
+                    text: root.query != "" || root.filter != ChatFilter.all ? "No chats found" : "No chats yet";
+                    font-size: Type.title;
+                    font-weight: 500;
+                    color: Theme.text;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: root.query != "" ? "Try another name or word."
+                        : root.filter != ChatFilter.all ? "Choose All to see every chat."
+                        : root.connection == Connection.logged-out ? "Log in and they will appear here."
+                        : "They will appear here.";
+                    font-size: Type.note;
+                    color: Theme.muted;
+                    horizontal-alignment: center;
+                }
             }
         }
     }

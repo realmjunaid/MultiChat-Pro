@@ -92,7 +92,7 @@ impl Account {
         let mut delay = FIRST_DELAY;
         let mut failures = 0;
         loop {
-            let first = lock(&self.updates).take();
+            let first = self.updates.lock().await.take();
             let updates = first.unwrap_or_else(|| self.dial_again());
             // A task of its own, so a panic in the library ends only this attempt.
             let end = tokio::spawn(run(self.clone(), updates)).await.unwrap_or(End::Broken);
@@ -137,7 +137,7 @@ impl Account {
         }
     }
 
-    fn dial_again(&self) -> mpsc::Receiver<UpdatesLike> {
+    pub fn dial_again(&self) -> mpsc::Receiver<UpdatesLike> {
         let Line { wire, updates, runner } = self.shared.dial.dial(self.storage.clone(), self.keys.id);
         self.link.replace(wire);
         *lock(&self.runner) = Some(runner);

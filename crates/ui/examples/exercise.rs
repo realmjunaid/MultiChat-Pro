@@ -1,7 +1,7 @@
 //! Shows the demo in a real window and uses it by itself, so its memory can be measured
 //! from outside. Prints each phase when it is done; see NOTES.md.
 
-use std::{cell::Cell, time::Duration};
+use std::{cell::Cell, rc::Rc, time::Duration};
 
 use app_ui::{AppWindow, demo};
 use slint::{ComponentHandle, LogicalPosition, Model, Timer, TimerMode, platform::WindowEvent};
@@ -10,7 +10,8 @@ fn main() -> anyhow::Result<()> {
     let ui = AppWindow::new()?;
     demo::attach(&ui)?;
     let (weak, tick) = (ui.as_weak(), Cell::new(0));
-    let timer = Timer::default();
+    let timer = Rc::new(Timer::default());
+    let this = Rc::downgrade(&timer);
     timer.start(TimerMode::Repeated, Duration::from_millis(50), move || {
         let ui = weak.unwrap();
         let open = |i: usize| {
@@ -43,7 +44,20 @@ fn main() -> anyhow::Result<()> {
             }),
             2301 => println!("200 chats with pictures scrolled"),
             2500 => println!("idle again"),
-            2530 => slint::quit_event_loop().unwrap(),
+            // The other animated things: 20 messages sent, 40 menus and dialogs.
+            2501 => open(0),
+            2502..=2701 if t % 10 == 0 => ui.invoke_send("Hello".into()),
+            2702 => println!("20 messages sent"),
+            2703..=2902 if t % 10 == 0 => ui.set_about_open(!ui.get_about_open()),
+            2903 => println!("dialog opened 10 times"),
+            2963 => {
+                println!("start of 30 s idle");
+                this.upgrade().unwrap().stop();
+                Timer::single_shot(Duration::from_secs(30), || {
+                    println!("end of 30 s idle");
+                    Timer::single_shot(Duration::from_secs(1), || slint::quit_event_loop().unwrap());
+                });
+            }
             _ => {}
         }
     });

@@ -4,8 +4,10 @@ use super::*;
 
 pub(crate) const OWN: i64 = 10;
 
+type Field<'a> = &'a dyn Fn(&mut Vec<u8>);
+
 /// The smallest form of a type: no flags, then its required fields.
-fn build<T: Deserializable>(flag_words: usize, fields: &[&dyn Fn(&mut Vec<u8>)]) -> T {
+fn build<T: Deserializable>(flag_words: usize, fields: &[Field]) -> T {
     let mut bytes = vec![0; flag_words * 4];
     fields.iter().for_each(|field| field(&mut bytes));
     T::from_bytes(&bytes).unwrap()

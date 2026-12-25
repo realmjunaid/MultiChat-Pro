@@ -112,6 +112,7 @@ fn main() -> anyhow::Result<()> {
         ui.invoke_select_chat("".into());
         ui.invoke_add_telegram_account();
         for (step, name) in [
+            (TelegramStep::Qr, "qr"),
             (TelegramStep::ApiKeys, "keys"),
             (TelegramStep::Phone, "phone"),
             (TelegramStep::Code, "code"),
@@ -128,7 +129,19 @@ fn main() -> anyhow::Result<()> {
         ui.window().set_size(slint::PhysicalSize::new(760, 480));
         ui.set_telegram_step(TelegramStep::ApiKeys);
         save(&app, folder, &format!("telegram-smallest-{theme}"))?;
+        ui.set_telegram_step(TelegramStep::Qr);
+        save(&app, folder, &format!("telegram-qr-smallest-{theme}"))?;
+        ui.invoke_select_account(2);
+        save(&app, folder, &format!("qr-smallest-{theme}"))?;
         ui.invoke_select_account(0);
     }
+    // No code: waiting for one, and after they ran out.
+    ui.window().set_size(slint::PhysicalSize::new(1200, 760));
+    ui.invoke_select_account(4);
+    ui.set_qr(Default::default());
+    ui.set_telegram_step(TelegramStep::Qr);
+    save(&app, folder, "telegram-qr-waiting")?;
+    ui.set_telegram_error("The code ran out.".into());
+    save(&app, folder, "telegram-qr-expired")?;
     Ok(())
 }

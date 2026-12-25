@@ -1,8 +1,9 @@
 export enum Tick { none, failed, pending, sent, delivered, read }
 export enum Connection { connected, connecting, offline, logged-out }
 export enum Service { whats-app, telegram }
-// What a Telegram login waits for. The window goes to `busy` by itself when the user submits.
-export enum TelegramStep { busy, api-keys, phone, code, password }
+// What a Telegram login waits for. The window goes to `busy`, or `qr` after the keys, by itself
+// when the user submits.
+export enum TelegramStep { qr, busy, api-keys, phone, code, password }
 export enum ChatFilter { all, unread, groups }
 
 export struct AccountRow {
@@ -29,6 +30,8 @@ export struct ChatRow {
     muted: bool,
     // Empty until there is a picture.
     avatar: image,
+    // More unread than a moment ago.
+    fresh: bool,
 }
 
 // The message a reply answers. An empty name means no quote.
@@ -80,11 +83,39 @@ export struct MessageRow {
     reaction-summary: string,
     own-reaction: string,
     avatar: image,
+    // Came in live just now.
+    fresh: bool,
 }
 
 export global Clock {
     // Whether a Unix time is less than so many seconds ago. Never, until Rust connects it.
     pure callback within(int, int) -> bool;
+}
+
+// All movement is short and ends by itself; `on` false makes every change instant.
+export global Motion {
+    in-out property <bool> on: true;
+    // Hover and press.
+    out property <duration> quick: on ? 120ms : 0ms;
+    // Things that appear.
+    out property <duration> appear: on ? 180ms : 0ms;
+}
+
+export global Type {
+    out property <length> small: 12px;
+    out property <length> note: 13px;
+    out property <length> body: 14px;
+    out property <length> input: 15px;
+    out property <length> title: 16px;
+    out property <length> heading: 22px;
+    out property <length> display: 26px;
+}
+
+export global Radius {
+    out property <length> small: 8px;
+    out property <length> medium: 12px;
+    out property <length> large: 16px;
+    out property <length> sheet: 24px;
 }
 
 export global Theme {
@@ -96,6 +127,8 @@ export global Theme {
     out property <color> line: dark ? #ffffff1a : #111b211a;
     out property <color> hover: dark ? #242626 : #f7f5f3;
     out property <color> selected: dark ? #2e2f2f : #f0eeec;
+    out property <color> pressed: dark ? #393b3b : #e6e3e0;
+    out property <color> shadow: dark ? #00000033 : #0b141a0d;
     out property <color> field: dark ? #2e2f2f : #f6f5f4;
     out property <color> composer: dark ? #242626 : #ffffff;
     out property <color> card: dark ? #242626 : #ffffff;
