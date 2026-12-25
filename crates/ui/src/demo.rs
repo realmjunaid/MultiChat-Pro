@@ -441,8 +441,9 @@ pub fn attach(ui: &AppWindow) -> anyhow::Result<()> {
     ui.on_add_account(move || {
         w(&|ui, state, now| {
             state.open(ui, "", now);
-            state.accounts.push(account("New account", Service::WhatsApp, Connection::LoggedOut, 0, 0));
-            state.current = state.accounts.len() - 1;
+            let at = state.accounts.iter().take_while(|a| a.service == Service::WhatsApp).count();
+            state.accounts.insert(at, account("New account", Service::WhatsApp, Connection::LoggedOut, 0, 0));
+            state.current = at;
             state.show_accounts(ui);
             state.show_chats(ui, now);
         })

@@ -1,5 +1,5 @@
-import { Theme, Motion, Type, Radius, MessageRow, Tick, Clock, Service } from "theme.slint";
-import { Icon, Icons, IconButton, ServiceMark, Pressable } from "icons.slint";
+import { Theme, Motion, Type, Radius, MessageRow, Tick, Clock } from "theme.slint";
+import { Icon, Icons, IconButton, Pressable } from "icons.slint";
 
 // Comes in by a fade and a few pixels; its user adds `rise` to the place.
 export component Card inherits Rectangle {
@@ -154,40 +154,6 @@ export component MessageMenu inherits Card {
             tint: Theme.danger;
             current: root.current == 3;
             clicked => { root.run(3); }
-        }
-    }
-}
-
-// What "+" offers.
-export component AddMenu inherits Card {
-    callback chosen(Service);
-    callback close();
-    property <int> current: -1;
-    width: 240px;
-    height: 96px;
-    accessible-role: list;
-    init => { keys.focus(); }
-    keys := FocusScope {
-        key-pressed(event) => {
-            if event.text == Key.DownArrow || event.text == Key.UpArrow {
-                root.current = root.current == -1 && event.text == Key.UpArrow ? 1 : mod(root.current + 1, 2);
-                return accept;
-            }
-            if (event.text == Key.Return || event.text == Key.Space) && root.current >= 0 {
-                root.chosen(root.current == 1 ? Service.telegram : Service.whats-app);
-                return accept;
-            }
-            if event.text == Key.Escape { root.close(); return accept; }
-            reject
-        }
-    }
-    VerticalLayout {
-        padding: 8px;
-        for name[i] in ["Add WhatsApp account", "Add Telegram account"]: Entry {
-            text: name;
-            current: root.current == i;
-            clicked => { root.chosen(i == 1 ? Service.telegram : Service.whats-app); }
-            ServiceMark { x: 12px; size: 20px; service: i == 1 ? Service.telegram : Service.whats-app; }
         }
     }
 }

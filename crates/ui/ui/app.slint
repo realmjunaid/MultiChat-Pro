@@ -3,8 +3,7 @@ import { Theme, Motion, Type, Radius, Tick, Connection, ChatFilter, AccountRow, 
 import { Rail } from "rail.slint";
 import { ChatList } from "chat_list.slint";
 import { Conversation } from "conversation.slint";
-import { AddMenu } from "popups.slint";
-import { QrScreen, TelegramLogin, EmptyScreen, AboutDialog } from "login.slint";
+import { QrScreen, TelegramLogin, EmptyScreen, SettingsDialog } from "login.slint";
 
 export { Tick, Connection, ChatFilter, AccountRow, ChatRow, MessageRow, QuoteRow, ReactionRow, Clock, Service, TelegramStep }
 
@@ -48,11 +47,13 @@ export component AppWindow inherits Window {
     in-out property <string> query <=> chat-list.query;
     in-out property <ChatFilter> filter <=> chat-list.filter;
     out property <bool> at-newest: conversation.at-newest;
-    in-out property <bool> about-open;
+    in-out property <bool> settings-open;
     in-out property <bool> emoji-open <=> conversation.emoji-open;
     out property <bool> replying: conversation.is-replying;
     out property <bool> editing: conversation.is-editing;
 
+    // The user picked light or dark in the settings: keep it for the next start.
+    callback dark-chosen(bool);
     callback select-account(int);
     // WhatsApp.
     callback add-account();
@@ -160,14 +161,6 @@ export component AppWindow inherits Window {
     changed login-form => {
         if !root.login-form && root.selected-chat == "" { scope.focus(); }
     }
-    property <bool> add-open;
-    property <length> add-x;
-    property <length> add-y;
-    function close-add() {
-        root.add-open = false;
-        if root.selected-chat == "" { scope.focus(); } else { conversation.focus-input(); }
-    }
-
     forward-focus: scope;
     scope := FocusScope {
         capture-key-pressed(event) => {
@@ -188,8 +181,8 @@ export component AppWindow inherits Window {
         }
         key-pressed(event) => {
             if event.text == Key.Escape {
-                if root.about-open {
-                    root.about-open = false;
+                if root.settings-open {
+                    root.settings-open = false;
                 } else if conversation.dismiss() {
                 } else if root.selected-chat != "" {
                     root.select-chat("");
@@ -210,13 +203,9 @@ export component AppWindow inherits Window {
                 selected: root.selected-account;
                 initial(name) => { root.initial(name) }
                 select(i) => { root.select-account(i); }
-                add(x, y) => {
-                    root.add-x = x;
-                    root.add-y = y;
-                    root.add-open = true;
-                }
-                toggle-theme => { root.dark = !root.dark; }
-                about => { root.about-open = true; }
+                add-whatsapp => { root.add-account(); }
+                add-telegram => { root.add-telegram-account(); }
+                settings => { root.settings-open = true; }
             }
             chat-list := ChatList {
                 width: (root.width * 0.33).clamp(300px, 430px);
@@ -228,8 +217,7 @@ export component AppWindow inherits Window {
                 select(id) => { root.select-chat(id); }
                 search(text) => { root.search(text); }
                 filter-changed(f) => { root.filter-changed(f); }
-                toggle-theme => { root.dark = !root.dark; }
-                about => { root.about-open = true; }
+                settings => { root.settings-open = true; }
                 scan-again => { root.select-chat(""); }
             }
             Rectangle {
@@ -301,20 +289,14 @@ export component AppWindow inherits Window {
                 color: white;
             }
         }
-        if root.add-open: TouchArea { clicked => { root.close-add(); } }
-        if root.add-open: AddMenu {
-            x: root.add-x;
-            y: min(root.add-y, root.height - self.height - 12px) + self.rise;
-            close => { root.close-add(); }
-            chosen(service) => {
-                root.close-add();
-                if service == Service.telegram { root.add-telegram-account(); } else { root.add-account(); }
-            }
-        }
-        if root.about-open: AboutDialog {
+        if root.settings-open: SettingsDialog {
             app-name: root.app-name;
             version: root.version;
-            close => { root.about-open = false; }
+            choose-dark(dark) => {
+                root.dark = dark;
+                root.dark-chosen(dark);
+            }
+            close => { root.settings-open = false; }
         }
     }
 }

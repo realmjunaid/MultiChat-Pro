@@ -1,7 +1,7 @@
 import { AboutSlint } from "std-widgets.slint";
 import { Theme, Motion, Type, Radius, TelegramStep } from "theme.slint";
 import { Card } from "popups.slint";
-import { Icon, Icons, IconButton, Waiting, Pressable } from "icons.slint";
+import { Icon, Icons, IconButton, Waiting, Pressable, Chip } from "icons.slint";
 
 component Step inherits HorizontalLayout {
     in property <string> number;
@@ -379,10 +379,11 @@ export component EmptyScreen inherits Rectangle {
     }
 }
 
-export component AboutDialog inherits Rectangle {
+export component SettingsDialog inherits Rectangle {
     in property <string> app-name;
     in property <string> version;
     callback close();
+    callback choose-dark(bool);
     background: #00000066;
     TouchArea { clicked => { root.close(); } }
     Card {
@@ -392,7 +393,17 @@ export component AboutDialog inherits Rectangle {
         box := VerticalLayout {
             padding: 24px;
             spacing: 10px;
-            Text { text: root.app-name; font-size: Type.heading; font-weight: 600; color: Theme.text; horizontal-alignment: center; }
+            Text { text: "Settings"; font-size: Type.heading; font-weight: 600; color: Theme.text; }
+            HorizontalLayout {
+                padding-top: 8px;
+                padding-bottom: 8px;
+                spacing: 8px;
+                Text { text: "Theme"; font-size: Type.title; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+                Chip { text: "Light"; on: !Theme.dark; clicked => { root.choose-dark(false); } }
+                Chip { text: "Dark"; on: Theme.dark; clicked => { root.choose-dark(true); } }
+            }
+            Rectangle { height: 1px; background: Theme.line; }
+            Text { text: root.app-name; font-size: Type.title; font-weight: 600; color: Theme.text; horizontal-alignment: center; }
             Text { text: "Version " + root.version; font-size: Type.note; color: Theme.muted; horizontal-alignment: center; }
             Text {
                 text: "Unofficial client. Not made or endorsed by the messaging service it connects to.";

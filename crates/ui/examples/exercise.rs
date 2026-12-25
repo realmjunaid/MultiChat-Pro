@@ -48,7 +48,7 @@ fn main() -> anyhow::Result<()> {
             2501 => open(0),
             2502..=2701 if t % 10 == 0 => ui.invoke_send("Hello".into()),
             2702 => println!("20 messages sent"),
-            2703..=2902 if t % 10 == 0 => ui.set_about_open(!ui.get_about_open()),
+            2703..=2902 if t % 10 == 0 => ui.set_settings_open(!ui.get_settings_open()),
             2903 => println!("dialog opened 10 times"),
             2963 => {
                 println!("start of 30 s idle");

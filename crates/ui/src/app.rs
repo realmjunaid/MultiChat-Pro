@@ -209,6 +209,10 @@ fn find_accounts(root: &Path) -> Result<Vec<AccountId>> {
     Ok(ids)
 }
 
+fn theme_file(root: &Path) -> PathBuf {
+    root.join("theme")
+}
+
 fn keys_file(root: &Path) -> PathBuf {
     root.join("telegram.keys")
 }
@@ -327,6 +331,18 @@ pub fn attach(ui: &AppWindow, host: Host) -> Result<Arc<Shared>> {
 
     ui.set_version(env!("CARGO_PKG_VERSION").into());
     view::connect(ui);
+    // Until the user picks one, the window follows Windows.
+    match std::fs::read_to_string(theme_file(&shared.host.root)).as_deref() {
+        Ok("dark") => ui.set_dark(true),
+        Ok("light") => ui.set_dark(false),
+        _ => {}
+    }
+    let theme = theme_file(&shared.host.root);
+    ui.on_dark_chosen(move |dark| {
+        if std::fs::write(&theme, if dark { "dark" } else { "light" }).is_err() {
+            log::error!("the theme could not be saved");
+        }
+    });
     ui.on_select_account(|i| with_state(|s, ui| s.select_account(ui, i as usize)));
     ui.on_add_account(|| with_state(|s, ui| s.add_account(ui, Service::WhatsApp)));
     ui.on_add_telegram_account(|| with_state(|s, ui| s.add_account(ui, Service::Telegram)));
@@ -863,9 +879,17 @@ impl State {
                     log::error!("account could not be created");
                     return;
                 }
-                self.accounts.push(Account::new(id, Connection::LoggedOut));
-                self.start(self.accounts.len() - 1);
-                self.accounts.len() - 1
+                // WhatsApp before Telegram, as in the rail and after the next start.
+                let index = match service {
+                    Service::WhatsApp => self.accounts.partition_point(|a| Service::of(&a.id) == service),
+                    Service::Telegram => self.accounts.len(),
+                };
+                self.accounts.insert(index, Account::new(id, Connection::LoggedOut));
+                if index <= self.current {
+                    self.current += 1;
+                }
+                self.start(index);
+                index
             }
         };
         self.select_account(ui, index);

@@ -1,27 +1,6 @@
 import { ListView } from "std-widgets.slint";
 import { Theme, Motion, Type, Radius, ChatRow, ChatFilter, Connection, Tick } from "theme.slint";
-import { Icon, Icons, IconButton, Avatar, Badge, TickIcon, Pressable } from "icons.slint";
-
-component Chip inherits Pressable {
-    in property <string> text;
-    in property <bool> on;
-    height: 32px;
-    width: label.preferred-width + 24px;
-    border-radius: self.height / 2;
-    border-width: on ? 0px : 1px;
-    border-color: Theme.line;
-    base: on ? Theme.chip-on : transparent;
-    over: on ? Theme.chip-on : Theme.hover;
-    accessible-label: text;
-    accessible-checkable: true;
-    accessible-checked: on;
-    label := Text {
-        text: root.text;
-        font-size: Type.body;
-        font-weight: 500;
-        color: root.on ? Theme.chip-on-text : Theme.muted;
-    }
-}
+import { Icon, Icons, IconButton, Avatar, Badge, TickIcon, Chip } from "icons.slint";
 
 component ChatItem inherits Rectangle {
     in property <ChatRow> chat;
@@ -121,8 +100,7 @@ export component ChatList inherits Rectangle {
     callback select(string);
     callback search(string);
     callback filter-changed(ChatFilter);
-    callback toggle-theme();
-    callback about();
+    callback settings();
     callback scan-again();
     in property <bool> telegram;
 
@@ -147,8 +125,7 @@ export component ChatList inherits Rectangle {
             menu-area := ContextMenuArea {
                 enabled: false;
                 Menu {
-                    MenuItem { title: Theme.dark ? "Light theme" : "Dark theme"; activated => { root.toggle-theme(); } }
-                    MenuItem { title: "About"; activated => { root.about(); } }
+                    MenuItem { title: "Settings"; activated => { root.settings(); } }
                 }
             }
             menu-button := IconButton {

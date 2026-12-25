@@ -371,15 +371,16 @@ fn wait(app: &App) {
     app.settle();
 }
 
+/// The "+" below three WhatsApp accounts, and the one below the line and one Telegram account.
+const WHATSAPP_PLUS: f32 = 198.;
+const TELEGRAM_PLUS: f32 = 438.;
+
 #[test]
 fn telegram_login_by_keyboard_leaves_no_secret_behind() {
     let app = App::demo(1200, 760);
     let accounts = app.ui.get_accounts().row_count();
     let seen = Rc::<RefCell<Vec<String>>>::default();
-    app.click(32., 254., PointerEventButton::Left); // "+" below four accounts
-    app.key(Key::DownArrow);
-    app.key(Key::DownArrow);
-    app.key(Key::Return);
+    app.click(32., TELEGRAM_PLUS, PointerEventButton::Left);
     assert_eq!(app.ui.get_accounts().row_count(), accounts + 1);
     let row = app.ui.get_accounts().row_data(accounts).unwrap();
     assert_eq!((row.service, app.ui.get_telegram_step()), (Service::Telegram, TelegramStep::ApiKeys));
@@ -493,17 +494,47 @@ fn the_login_form_has_the_focus_when_a_chat_was_open() {
 }
 
 #[test]
-fn the_add_menu_closes_with_esc_and_adds_whatsapp_too() {
+fn each_service_has_its_own_part_of_the_rail() {
     let app = App::demo(1200, 760);
     let accounts = app.ui.get_accounts().row_count();
-    app.click(32., 254., PointerEventButton::Left);
+    app.click(32., 388., PointerEventButton::Left); // The Telegram account, first below the line.
+    assert_eq!(app.ui.get_selected_account(), 3);
+    app.click(32., WHATSAPP_PLUS, PointerEventButton::Left);
+    assert_eq!(app.ui.get_accounts().row_count(), accounts + 1);
+    assert_eq!(app.ui.get_selected_account(), 3, "in front of the Telegram account");
+    assert_eq!(app.ui.get_accounts().row_data(3).unwrap().service, Service::WhatsApp);
+    assert_eq!(app.ui.get_accounts().row_data(4).unwrap().service, Service::Telegram);
+
+    // Many accounts scroll inside their half; the "+" stays above the line.
+    for _ in 0..5 {
+        app.ui.invoke_add_account();
+    }
+    app.settle();
+    app.click(32., 333., PointerEventButton::Left);
+    assert_eq!(app.ui.get_accounts().row_count(), accounts + 7);
+    app.click(32., 388., PointerEventButton::Left);
+    assert_eq!(app.ui.get_selected_account() as usize, accounts + 6);
+}
+
+#[test]
+fn the_settings_button_leads_to_light_and_dark() {
+    let app = App::demo(1200, 760);
+    app.ui.set_dark(false);
+    let chosen = Rc::<RefCell<Vec<bool>>>::default();
+    let log = chosen.clone();
+    app.ui.on_dark_chosen(move |dark| log.borrow_mut().push(dark));
+    app.click(32., 730., PointerEventButton::Left);
+    assert!(app.ui.get_settings_open());
+    // The chips stand at the right of the dialog's first row.
+    let mut y = 200.;
+    while !app.ui.get_dark() && y < 400. {
+        app.click(740., y, PointerEventButton::Left);
+        y += 12.;
+    }
+    assert!(app.ui.get_dark() && app.ui.get_settings_open());
+    assert_eq!(*chosen.borrow(), [true]);
     app.key(Key::Escape);
-    app.key(Key::Return);
-    assert_eq!(app.ui.get_accounts().row_count(), accounts);
-    app.click(32., 254., PointerEventButton::Left);
-    app.key(Key::DownArrow);
-    app.key(Key::Return);
-    assert_eq!(app.ui.get_accounts().row_data(accounts).unwrap().service, Service::WhatsApp);
+    assert!(!app.ui.get_settings_open());
 }
 
 #[test]
@@ -588,7 +619,7 @@ fn a_live_message_moves_in_and_an_opened_chat_does_not() {
 
     app.ui.set_animations(false);
     app.settle();
-    app.ui.set_about_open(true);
+    app.ui.set_settings_open(true);
     app.settle();
     // Only the dialog: behind it the caret blinks.
     let dialog = || -> Vec<_> {

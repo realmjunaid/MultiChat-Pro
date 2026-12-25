@@ -1,5 +1,5 @@
 // Material Icons, Apache-2.0. See icons/NOTICE.txt.
-import { Motion, Type, Service, Theme, Tick } from "theme.slint";
+import { Motion, Type, Theme, Tick } from "theme.slint";
 
 export global Icons {
     out property <image> search: @image-url("icons/search.svg");
@@ -12,7 +12,6 @@ export global Icons {
     out property <image> group: @image-url("icons/group.svg");
     out property <image> schedule: @image-url("icons/schedule.svg");
     out property <image> error: @image-url("icons/error.svg");
-    out property <image> info: @image-url("icons/info.svg");
     out property <image> close: @image-url("icons/close.svg");
     out property <image> emoji: @image-url("icons/emoji.svg");
     out property <image> chat: @image-url("icons/chat.svg");
@@ -25,7 +24,10 @@ export global Icons {
     out property <image> delete: @image-url("icons/delete.svg");
     out property <image> block: @image-url("icons/block.svg");
     out property <image> muted: @image-url("icons/muted.svg");
-    out property <image> theme: @image-url("icons/theme.svg");
+    out property <image> settings: @image-url("icons/settings.svg");
+    // In their own colours: not for `Icon`.
+    out property <image> whatsapp: @image-url("icons/whatsapp.svg");
+    out property <image> telegram: @image-url("icons/telegram.svg");
 }
 
 export component Icon inherits Image {
@@ -33,28 +35,6 @@ export component Icon inherits Image {
     width: size;
     height: size;
     colorize: Theme.icon;
-}
-
-// Tells the services apart without their logos.
-export component ServiceMark inherits Rectangle {
-    in property <Service> service;
-    in property <length> size: 16px;
-    width: size;
-    height: size;
-    border-radius: size / 2;
-    background: Theme.rail;
-    Rectangle {
-        width: root.size - 2px;
-        height: root.size - 2px;
-        border-radius: self.width / 2;
-        background: Theme.muted;
-        Text {
-            text: root.service == Service.telegram ? "T" : "W";
-            font-size: root.size * 0.58;
-            font-weight: 700;
-            color: Theme.rail;
-        }
-    }
 }
 
 // Hover, press and keyboard focus for everything that can be clicked.
@@ -131,6 +111,27 @@ export component IconButton inherits Pressable {
     Icon {
         source: root.icon;
         colorize: root.enabled ? root.tint : root.tint.with-alpha(0.35);
+    }
+}
+
+export component Chip inherits Pressable {
+    in property <string> text;
+    in property <bool> on;
+    height: 32px;
+    width: label.preferred-width + 24px;
+    border-radius: self.height / 2;
+    border-width: on ? 0px : 1px;
+    border-color: Theme.line;
+    base: on ? Theme.chip-on : transparent;
+    over: on ? Theme.chip-on : Theme.hover;
+    accessible-label: text;
+    accessible-checkable: true;
+    accessible-checked: on;
+    label := Text {
+        text: root.text;
+        font-size: Type.body;
+        font-weight: 500;
+        color: root.on ? Theme.chip-on-text : Theme.muted;
     }
 }
 

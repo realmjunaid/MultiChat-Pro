@@ -195,6 +195,18 @@ fn logout_shows_the_qr_and_keeps_chats() {
 }
 
 #[test]
+fn the_chosen_theme_is_there_after_the_next_start() {
+    let root = tempfile::tempdir().unwrap();
+    for dark in [true, false] {
+        let path = root.path().to_owned();
+        std::thread::spawn(move || Joined::new(&path, || true).app.ui.invoke_dark_chosen(dark)).join().unwrap();
+        let path = root.path().to_owned();
+        let seen = std::thread::spawn(move || Joined::new(&path, || true).app.ui.get_dark()).join().unwrap();
+        assert_eq!(seen, dark);
+    }
+}
+
+#[test]
 fn first_run_offers_one_account_and_adds_no_second_unused_one() {
     let root = tempfile::tempdir().unwrap();
     let j = Joined::new(root.path(), || true);
@@ -377,6 +389,9 @@ fn telegram_login_follows_the_engine_step_by_step() {
     j.until("connected", |app| app.ui.get_connection() == Connection::Connected);
     ui.invoke_add_telegram_account();
     assert_eq!(ui.get_accounts().row_data(1).unwrap().id, "t2");
+    ui.invoke_add_account();
+    let ids: Vec<_> = ui.get_accounts().iter().map(|a| a.id.to_string()).collect();
+    assert_eq!((ids, ui.get_selected_account()), (["a1", "t1", "t2"].map(String::from).to_vec(), 0));
 }
 
 #[test]

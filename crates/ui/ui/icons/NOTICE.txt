@@ -1,2 +1,7 @@
 Icons: Material Icons by Google, Apache License 2.0 (see LICENSE-APACHE).
 https://github.com/google/material-design-icons
+
+whatsapp.svg, telegram.svg: shapes from Simple Icons, CC0 1.0.
+https://github.com/simple-icons/simple-icons
+The logos are trademarks of WhatsApp LLC and Telegram. They only show which service an account
+belongs to, and are not covered by this project's licence.

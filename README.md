@@ -46,4 +46,4 @@ Git ignores that file. A build made with it contains the key, so do not share th
 
 ## Unofficial
 
-Not affiliated with WhatsApp, Meta or Telegram. WhatsApp does not allow unofficial clients and may block accounts that use one.
+Not affiliated with WhatsApp, Meta or Telegram. Their names and logos are their trademarks and only show which service an account belongs to. WhatsApp does not allow unofficial clients and may block accounts that use one.

@@ -91,9 +91,9 @@ fn main() -> anyhow::Result<()> {
     app.click(1000., 200., PointerEventButton::Left);
     ui.set_filter(ChatFilter::Unread);
     ui.invoke_filter_changed(ChatFilter::Unread);
-    ui.set_about_open(true);
-    save(&app, folder, "about")?;
-    ui.set_about_open(false);
+    ui.set_settings_open(true);
+    save(&app, folder, "settings")?;
+    ui.set_settings_open(false);
     ui.invoke_select_account(1);
     save(&app, folder, "offline")?;
     ui.invoke_select_account(0);
@@ -104,11 +104,7 @@ fn main() -> anyhow::Result<()> {
         ui.window().set_size(slint::PhysicalSize::new(1200, 760));
         ui.invoke_select_account(3);
         ui.invoke_select_chat(chat(1));
-        // "+" moves down with every account.
-        let plus = 30. + 56. * ui.get_accounts().row_count() as f32;
-        app.click(32., plus, PointerEventButton::Left);
         save(&app, folder, &format!("telegram-channel-{theme}"))?;
-        app.key(Key::Escape);
         ui.invoke_select_chat("".into());
         ui.invoke_add_telegram_account();
         for (step, name) in [
