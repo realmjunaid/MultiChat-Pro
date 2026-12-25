@@ -1,0 +1,331 @@
+import { Spinner, AboutSlint } from "std-widgets.slint";
+import { Theme, TelegramStep } from "theme.slint";
+import { Icon, Icons, IconButton } from "icons.slint";
+
+component Step inherits HorizontalLayout {
+    in property <string> number;
+    in property <string> text;
+    spacing: 14px;
+    Rectangle {
+        width: 26px;
+        VerticalLayout {
+            alignment: start;
+            Rectangle {
+                height: 26px;
+                border-radius: 13px;
+                border-width: 1px;
+                border-color: Theme.muted;
+                Text { text: root.number; font-size: 13px; color: Theme.text; }
+            }
+        }
+    }
+    Text { text: root.text; wrap: word-wrap; font-size: 16px; color: Theme.text; vertical-alignment: center; }
+}
+
+export component QrScreen inherits Rectangle {
+    in property <image> qr;
+    in property <bool> again;
+    background: Theme.wallpaper;
+
+    card := Rectangle {
+        width: min(parent.width - 48px, 820px);
+        height: 372px;
+        border-radius: 24px;
+        border-width: 1px;
+        border-color: Theme.line;
+        background: Theme.card;
+
+        VerticalLayout {
+            x: 40px;
+            y: (parent.height - self.height) / 2;
+            width: parent.width - 80px - 272px - 32px;
+            height: self.preferred-height;
+            spacing: 20px;
+            Text {
+                text: root.again ? "Scan again to log in" : "Scan to log in";
+                font-size: 26px;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+            Step { number: "1"; text: "Open the messenger on your phone"; }
+            Step { number: "2"; text: "Go to Settings, then Linked devices"; }
+            Step { number: "3"; text: "Tap Link a device and scan this QR code"; }
+            Text {
+                text: root.again ? "This account was logged out. Your saved chats are still here."
+                    : "This is an unofficial client. Use an extra number, not your main one.";
+                wrap: word-wrap;
+                font-size: 13px;
+                color: Theme.muted;
+            }
+        }
+        // The code stays black on white in dark mode too, so phones can read it.
+        Rectangle {
+            x: parent.width - self.width - 40px;
+            width: 272px;
+            height: 272px;
+            border-radius: 12px;
+            background: root.qr.width > 0 ? white : Theme.hover;
+            if root.qr.width > 0: Image {
+                width: floor(256 / root.qr.width) * root.qr.width * 1px;
+                height: self.width;
+                source: root.qr;
+                image-rendering: pixelated;
+                image-fit: fill;
+                accessible-role: image;
+                accessible-label: "Login QR code";
+            }
+            if root.qr.width == 0: VerticalLayout {
+                alignment: center;
+                spacing: 14px;
+                HorizontalLayout { alignment: center; Spinner { indeterminate: true; width: 36px; height: 36px; } }
+                Text { text: "Getting the QR code…"; font-size: 14px; color: Theme.muted; horizontal-alignment: center; }
+            }
+        }
+    }
+    HorizontalLayout {
+        y: card.y + card.height + 24px;
+        width: parent.width;
+        height: 20px;
+        alignment: center;
+        spacing: 6px;
+        Icon { size: 16px; source: Icons.lock; colorize: Theme.muted; }
+        Text { text: "Your personal messages are end-to-end encrypted"; font-size: 13px; color: Theme.muted; vertical-alignment: center; }
+    }
+}
+
+component Field inherits Rectangle {
+    in property <string> label;
+    in property <bool> masked;
+    in-out property <string> text <=> input.text;
+    callback submit();
+    public function focus-input() { input.focus(); }
+    height: 68px;
+    Text { x: 0; y: 0; text: root.label; font-size: 13px; color: Theme.muted; }
+    Rectangle {
+        y: 22px;
+        height: 46px;
+        border-radius: 10px;
+        background: Theme.field;
+        border-width: input.has-focus ? 2px : 1px;
+        border-color: input.has-focus ? Theme.accent : Theme.line;
+        clip: true;
+        input := TextInput {
+            x: 14px;
+            width: parent.width - 28px;
+            height: parent.height;
+            vertical-alignment: center;
+            single-line: true;
+            input-type: root.masked ? InputType.password : InputType.text;
+            font-size: 16px;
+            color: Theme.text;
+            accessible-role: text-input;
+            accessible-label: root.label;
+            accepted => { root.submit(); }
+        }
+    }
+}
+
+// One or two fields and a button. Holds what is typed only until it is submitted.
+component LoginForm inherits VerticalLayout {
+    in property <string> title;
+    in property <string> explanation;
+    in property <string> link;
+    in property <string> first;
+    // Empty for a form with one field.
+    in property <string> second;
+    in property <bool> mask-first;
+    in property <string> error;
+    in property <string> action: "Next";
+    callback submit(string, string);
+    callback open-link(string);
+
+    function try() {
+        if a.text == "" {
+            a.focus-input();
+        } else if root.second != "" && b.text == "" {
+            b.focus-input();
+        } else {
+            let one = a.text;
+            let two = b.text;
+            a.text = "";
+            b.text = "";
+            root.submit(one, two);
+        }
+    }
+    init => { a.focus-input(); }
+
+    padding: 36px;
+    spacing: 16px;
+    Text { text: root.title; font-size: 24px; color: Theme.text; wrap: word-wrap; }
+    Text { text: root.explanation; font-size: 14px; color: Theme.muted; wrap: word-wrap; }
+    if root.link != "": HorizontalLayout {
+        alignment: start;
+        Text {
+            text: "Open " + root.link;
+            font-size: 14px;
+            color: Theme.link;
+            accessible-role: button;
+            accessible-label: self.text;
+            accessible-action-default => { root.open-link("https://" + root.link); }
+            TouchArea { mouse-cursor: pointer; clicked => { root.open-link("https://" + root.link); } }
+        }
+    }
+    a := Field { label: root.first; masked: root.mask-first; submit => { root.try(); } }
+    b := Field {
+        visible: root.second != "";
+        height: root.second == "" ? 0px : 68px;
+        label: root.second;
+        masked: true;
+        submit => { root.try(); }
+    }
+    if root.error != "": Text { text: root.error; font-size: 14px; color: Theme.danger; wrap: word-wrap; accessible-role: text; accessible-label: self.text; }
+    HorizontalLayout {
+        alignment: end;
+        Rectangle {
+            width: action-text.preferred-width + 56px;
+            height: 42px;
+            border-radius: 21px;
+            background: press.has-hover ? Theme.accent.darker(0.1) : Theme.accent;
+            accessible-role: button;
+            accessible-label: root.action;
+            accessible-action-default => { root.try(); }
+            action-text := Text { text: root.action; font-size: 14px; font-weight: 600; color: Theme.on-accent; }
+            press := TouchArea { mouse-cursor: pointer; clicked => { root.try(); } }
+        }
+    }
+}
+
+export component TelegramLogin inherits Rectangle {
+    in property <string> account;
+    in-out property <TelegramStep> step;
+    in property <string> error;
+    in property <string> hint;
+    callback submit-api-keys(string, string);
+    callback submit-phone(string);
+    callback submit-code(string);
+    callback submit-password(string);
+    callback open-link(string);
+
+    // What was typed for one account must not stay for another: the form is made anew.
+    property <bool> fresh: true;
+    changed account => {
+        root.fresh = false;
+        renew.running = true;
+    }
+    renew := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.fresh = true;
+        }
+    }
+
+    background: Theme.wallpaper;
+    Rectangle {
+        width: min(parent.width - 48px, 460px);
+        height: min(parent.height - 24px, box.preferred-height);
+        border-radius: 24px;
+        border-width: 1px;
+        border-color: Theme.line;
+        background: Theme.card;
+        clip: true;
+        box := VerticalLayout {
+            if root.step == TelegramStep.busy || !root.fresh: VerticalLayout {
+                padding: 48px;
+                spacing: 16px;
+                HorizontalLayout { alignment: center; Spinner { indeterminate: true; width: 36px; height: 36px; } }
+                Text { text: "Connecting to Telegram…"; font-size: 14px; color: Theme.muted; horizontal-alignment: center; }
+            }
+            if root.fresh && root.step == TelegramStep.api-keys: LoginForm {
+                title: "Connect to Telegram";
+                explanation: "Telegram asks every app for an API id and hash, which you create for free with your own Telegram account. You enter them only once.";
+                link: "my.telegram.org";
+                first: "API id";
+                second: "API hash";
+                error: root.error;
+                open-link(url) => { root.open-link(url); }
+                submit(id, hash) => { root.step = TelegramStep.busy; root.submit-api-keys(id, hash); }
+            }
+            if root.fresh && root.step == TelegramStep.phone: LoginForm {
+                title: "Your phone number";
+                explanation: "Enter the number of your Telegram account with its country code, for example +880.";
+                first: "Phone number";
+                error: root.error;
+                submit(phone, _none) => { root.step = TelegramStep.busy; root.submit-phone(phone); }
+            }
+            if root.fresh && root.step == TelegramStep.code: LoginForm {
+                title: "Enter the code";
+                explanation: "Telegram sent a login code to your other devices or by SMS.";
+                first: "Code";
+                error: root.error;
+                submit(code, _none) => { root.step = TelegramStep.busy; root.submit-code(code); }
+            }
+            if root.fresh && root.step == TelegramStep.password: LoginForm {
+                title: "Two-step verification";
+                explanation: root.hint == "" ? "This account has an extra password." : "This account has an extra password. Hint: " + root.hint;
+                first: "Password";
+                mask-first: true;
+                action: "Log in";
+                error: root.error;
+                submit(password, _none) => { root.step = TelegramStep.busy; root.submit-password(password); }
+            }
+        }
+    }
+}
+
+export component EmptyScreen inherits Rectangle {
+    in property <string> app-name;
+    in property <bool> encrypted;
+    background: Theme.wallpaper;
+    VerticalLayout {
+        alignment: center;
+        spacing: 14px;
+        HorizontalLayout {
+            alignment: center;
+            Icon { size: 72px; source: Icons.chat; colorize: Theme.muted.with-alpha(0.5); }
+        }
+        Text { text: root.app-name; font-size: 28px; font-weight: 300; color: Theme.text; horizontal-alignment: center; }
+        Text { text: "Select a chat to read and send messages."; font-size: 14px; color: Theme.muted; horizontal-alignment: center; }
+    }
+    if root.encrypted: HorizontalLayout {
+        y: parent.height - 48px;
+        width: parent.width;
+        height: 20px;
+        alignment: center;
+        spacing: 6px;
+        Icon { size: 14px; source: Icons.lock; colorize: Theme.muted; }
+        Text { text: "Your personal messages are end-to-end encrypted"; font-size: 13px; color: Theme.muted; vertical-alignment: center; }
+    }
+}
+
+export component AboutDialog inherits Rectangle {
+    in property <string> app-name;
+    in property <string> version;
+    callback close();
+    background: #00000099;
+    TouchArea { clicked => { root.close(); } }
+    Rectangle {
+        width: 380px;
+        height: box.preferred-height;
+        border-radius: 16px;
+        background: Theme.card;
+        TouchArea { }
+        box := VerticalLayout {
+            padding: 24px;
+            spacing: 10px;
+            Text { text: root.app-name; font-size: 22px; font-weight: 600; color: Theme.text; horizontal-alignment: center; }
+            Text { text: "Version " + root.version; font-size: 13px; color: Theme.muted; horizontal-alignment: center; }
+            Text {
+                text: "Unofficial client. Not made or endorsed by the messaging service it connects to.";
+                wrap: word-wrap;
+                font-size: 13px;
+                color: Theme.muted;
+                horizontal-alignment: center;
+            }
+            AboutSlint { }
+            Text { text: "Icons: Material Icons by Google, Apache License 2.0"; font-size: 12px; color: Theme.muted; horizontal-alignment: center; }
+        }
+        IconButton { x: parent.width - 48px; y: 8px; icon: Icons.close; label: "Close"; clicked => { root.close(); } }
+    }
+}

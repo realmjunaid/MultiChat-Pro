@@ -1,0 +1,298 @@
+import { Theme, MessageRow, QuoteRow, Tick } from "theme.slint";
+import { Icon, Icons, IconButton, Avatar, TickIcon } from "icons.slint";
+
+// The answered message: in a bubble and above the input.
+export component QuoteBlock inherits Rectangle {
+    in property <QuoteRow> quote;
+    in property <int> lines: 3;
+    in property <length> widest: 10000px;
+    out property <length> wanted-width: min(widest, max(name.preferred-width, body.preferred-width) + 25px);
+    out property <bool> has-hover: touch.has-hover;
+    callback clicked;
+    callback menu(length, length);
+
+    height: 31px + body.height;
+    border-radius: 6px;
+    clip: true;
+    accessible-role: button;
+    accessible-label: "Reply to " + quote.name + ": " + quote.body;
+    accessible-action-default => { root.clicked(); }
+
+    Rectangle {
+        x: 0;
+        width: 4px;
+        border-top-left-radius: 6px;
+        border-bottom-left-radius: 6px;
+        background: Theme.tint-fg[root.quote.tint];
+    }
+    name := Text {
+        x: 12px;
+        y: 5px;
+        width: parent.width - 24px;
+        height: 18px;
+        text: root.quote.name;
+        overflow: elide;
+        font-size: 12.8px;
+        font-weight: 600;
+        color: Theme.tint-fg[root.quote.tint];
+    }
+    body := Text {
+        x: 12px;
+        y: 24px;
+        width: parent.width - 24px;
+        height: root.lines == 1 ? 18px : min(self.preferred-height, root.lines * 18px);
+        text: root.quote.body;
+        wrap: root.lines == 1 ? no-wrap : word-wrap;
+        overflow: elide;
+        font-size: 13px;
+        color: Theme.muted;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        pointer-event(event) => {
+            if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+}
+
+export component MessageItem inherits Rectangle {
+    in property <MessageRow> message;
+    in property <bool> is-group;
+    in property <bool> highlighted;
+    callback expand();
+    callback quote-clicked();
+    // Window position of the pointer or arrow.
+    callback menu(length, length);
+    callback react(length, length);
+    callback show-reactions(length, length);
+
+    property <bool> long: message.body.character-count > 768;
+    property <bool> collapsed: long && !message.expanded;
+    property <length> side: root.width > 900px ? 63px : 24px;
+    property <length> indent: is-group && !message.from-me ? 38px : 0px;
+    property <length> date-height: message.date == "" ? 0px : 51px;
+    property <length> gap: message.first ? 12px : 2px;
+    property <length> name-height: message.sender == "" ? 0px : 21px;
+    property <bool> has-quote: message.quote.name != "";
+    property <length> quote-height: has-quote ? quote.height + 5px : 0px;
+    property <bool> has-reactions: message.reaction-summary != "";
+    property <length> max-text: max(120px, (root.width - 2 * side) * 0.65 - indent - 18px);
+    // Room for the time and tick inside the last line. The no-break spaces wrap as one word.
+    property <string> spacer: (message.edited
+        ? " \u{a0}\u{a0}\u{a0}\u{a0}\u{a0}\u{a0}\u{a0}\u{a0}\u{a0}"
+        : " ")
+        + (message.tick != Tick.none ? "\u{a0}\u{a0}\u{a0}\u{a0}\u{a0}" : "")
+        + "\u{a0}\u{a0}\u{a0}\u{a0}\u{a0}\u{a0}\u{a0}\u{a0}\u{a0}\u{a0}\u{a0}\u{a0}\u{2060}";
+    property <bool> own-line: long || message.jumbo;
+    property <bool> hovered: row-touch.has-hover || touch.has-hover || quote.has-hover || more.has-hover
+        || arrow.has-hover || smile.has-hover || pill-touch.has-hover;
+    property <color> bubble-color: message.from-me ? Theme.bubble-out : Theme.bubble-in;
+
+    height: date-height + gap + bubble.height + (has-reactions ? 20px : 0px);
+    accessible-role: list-item;
+    accessible-label: message.author + ": " + message.body + ", " + (message.edited ? "Edited, " : "") + message.time;
+
+    row-touch := TouchArea { }
+    Rectangle {
+        y: root.date-height;
+        height: parent.height - root.date-height;
+        background: root.highlighted ? Theme.highlight : transparent;
+        animate background { duration: 300ms; }
+    }
+
+    if root.message.date != "": Rectangle {
+        y: 12px;
+        height: 27px;
+        width: chip.preferred-width + 24px;
+        border-radius: 8px;
+        background: Theme.date-chip;
+        chip := Text {
+            text: root.message.date;
+            font-size: 12.5px;
+            color: Theme.muted;
+        }
+    }
+
+    if root.is-group && !root.message.from-me && root.message.first: Avatar {
+        x: root.side;
+        y: bubble.y;
+        size: 28px;
+        tint: root.message.tint;
+        picture: root.message.avatar;
+    }
+
+    bubble := Rectangle {
+        x: root.message.from-me ? root.width - root.side - self.width : root.side + root.indent;
+        y: root.date-height + root.gap;
+        width: max(max(max(body.x - 9px + body.width, sender.width), meta.width), root.has-quote ? quote.wanted-width - 10px : 0px) + 18px;
+        height: 6px + root.name-height + root.quote-height + body.height + (root.collapsed ? 22px : 0px) + (root.own-line ? 18px : 0px) + 8px;
+
+        Rectangle {
+            y: 1px;
+            border-radius: 7.5px;
+            background: Theme.bubble-shadow;
+        }
+        if root.message.first: Path {
+            x: root.message.from-me ? parent.width - 1px : -8px;
+            y: 0;
+            width: 9px;
+            height: 13px;
+            viewbox-width: 9;
+            viewbox-height: 13;
+            fill: root.bubble-color;
+            commands: root.message.from-me
+                ? "M 0 0 L 7 0 Q 9 0.4 8 2 L 0 12 Z"
+                : "M 9 0 L 2 0 Q 0 0.4 1 2 L 9 12 Z";
+        }
+        Rectangle {
+            border-radius: 7.5px;
+            border-top-left-radius: root.message.first && !root.message.from-me ? 0px : 7.5px;
+            border-top-right-radius: root.message.first && root.message.from-me ? 0px : 7.5px;
+            background: root.bubble-color;
+        }
+        touch := TouchArea {
+            pointer-event(event) => {
+                if event.button == PointerEventButton.right && event.kind == PointerEventKind.down && !root.message.deleted {
+                    root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                }
+            }
+        }
+
+        sender := Text {
+            x: 9px;
+            y: 6px;
+            width: root.message.sender == "" ? 0px : min(self.preferred-width + 1px, root.max-text);
+            height: 18px;
+            visible: root.message.sender != "";
+            text: root.message.sender;
+            overflow: elide;
+            font-size: 12.8px;
+            font-weight: 600;
+            color: Theme.tint-fg[root.message.tint];
+        }
+        quote := QuoteBlock {
+            visible: root.has-quote;
+            x: 4px;
+            y: 4px + root.name-height;
+            width: parent.width - 8px;
+            widest: root.max-text + 10px;
+            quote: root.message.quote;
+            background: root.message.from-me ? Theme.quote-out : Theme.quote-in;
+            clicked => { root.quote-clicked(); }
+            menu(x, y) => { root.menu(x, y); }
+        }
+        if root.message.deleted: Icon {
+            x: 9px;
+            y: body.y + 2px;
+            size: 16px;
+            source: Icons.block;
+            colorize: Theme.bubble-meta;
+        }
+        body := Text {
+            x: root.message.deleted ? 30px : 9px;
+            y: 6px + root.name-height + root.quote-height;
+            width: min(self.preferred-width + 1px, root.max-text);
+            height: root.collapsed ? 190px : self.preferred-height;
+            text: root.own-line ? root.message.body : root.message.body + root.spacer;
+            wrap: word-wrap;
+            overflow: root.collapsed ? elide : clip;
+            font-size: root.message.jumbo ? 34px : 14.2px;
+            font-italic: root.message.deleted;
+            color: root.message.deleted ? Theme.bubble-meta : Theme.text;
+        }
+        Text {
+            visible: root.collapsed;
+            x: 9px;
+            y: body.y + body.height + 2px;
+            text: "Read more";
+            font-size: 14.2px;
+            color: Theme.link;
+            more := TouchArea { mouse-cursor: pointer; clicked => { root.expand(); } }
+        }
+        meta := HorizontalLayout {
+            x: parent.width - self.width - 7px;
+            y: parent.height - self.height - 4px;
+            width: self.preferred-width;
+            height: 16px;
+            spacing: 3px;
+            Text {
+                text: root.message.edited ? "Edited " + root.message.time : root.message.time;
+                font-size: 11px;
+                color: Theme.bubble-meta;
+                vertical-alignment: center;
+            }
+            if root.message.tick != Tick.none: TickIcon { tick: root.message.tick; }
+        }
+        // Arrow that opens the menu.
+        Rectangle {
+            visible: root.hovered && !root.message.deleted;
+            x: parent.width - self.width;
+            y: 0;
+            width: min(44px, parent.width);
+            height: 27px;
+            border-top-right-radius: root.message.first && root.message.from-me ? 0px : 7.5px;
+            background: @linear-gradient(90deg, root.bubble-color.with-alpha(0) 0%, root.bubble-color 45%);
+            arrow := IconButton {
+                x: parent.width - self.width - 2px;
+                y: 1px;
+                size: 25px;
+                icon: Icons.down;
+                tint: Theme.bubble-meta;
+                label: "Message menu";
+                clicked => { root.menu(self.absolute-position.x, self.absolute-position.y + 25px); }
+            }
+        }
+    }
+
+    // Smiley beside the bubble for a quick reaction.
+    Rectangle {
+        visible: root.hovered && !root.message.deleted;
+        x: root.message.from-me ? bubble.x - 40px : bubble.x + bubble.width + 10px;
+        y: bubble.y + (bubble.height - self.height) / 2;
+        width: 30px;
+        height: 30px;
+        border-radius: 15px;
+        background: Theme.card;
+        smile := IconButton {
+            size: 30px;
+            icon: Icons.emoji;
+            tint: Theme.muted;
+            label: "React";
+            clicked => { root.react(self.absolute-position.x, self.absolute-position.y); }
+        }
+    }
+
+    Rectangle {
+        visible: root.has-reactions;
+        x: root.message.from-me ? bubble.x + bubble.width - self.width - 8px : bubble.x + 8px;
+        y: bubble.y + bubble.height - 6px;
+        width: summary.preferred-width + 8px;
+        height: 25px;
+        border-radius: 12.5px;
+        background: Theme.card;
+        border-width: 1px;
+        border-color: Theme.line;
+        accessible-role: button;
+        accessible-label: root.message.reactions.length + " reactions " + root.message.reaction-summary;
+        accessible-action-default => { root.show-reactions(self.absolute-position.x, self.absolute-position.y); }
+        summary := HorizontalLayout {
+            padding-left: 8px;
+            spacing: 4px;
+            alignment: start;
+            Text { text: root.message.reaction-summary; font-size: 14px; vertical-alignment: center; }
+            if root.message.reactions.length > 1: Text {
+                text: root.message.reactions.length;
+                font-size: 12px;
+                color: Theme.muted;
+                vertical-alignment: center;
+            }
+        }
+        pill-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.show-reactions(self.absolute-position.x, self.absolute-position.y); }
+        }
+    }
+}

@@ -1,0 +1,20 @@
+export component Tray inherits SystemTrayIcon {
+    in property <string> app-name: "MultiChat Pro";
+    callback open();
+    callback quit();
+    icon: @image-url("icons/app.svg");
+    tooltip: root.app-name;
+    title: root.app-name;
+    clicked => { root.open(); }
+    Menu {
+        MenuItem {
+            title: "Open " + root.app-name;
+            activated => { root.open(); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: "Quit";
+            activated => { root.quit(); }
+        }
+    }
+}

@@ -1,0 +1,299 @@
+import { Palette } from "std-widgets.slint";
+import { Theme, Tick, Connection, ChatFilter, AccountRow, ChatRow, MessageRow, QuoteRow, ReactionRow, Clock, Service, TelegramStep } from "theme.slint";
+import { Rail } from "rail.slint";
+import { ChatList } from "chat_list.slint";
+import { Conversation } from "conversation.slint";
+import { AddMenu } from "popups.slint";
+import { QrScreen, TelegramLogin, EmptyScreen, AboutDialog } from "login.slint";
+
+export { Tick, Connection, ChatFilter, AccountRow, ChatRow, MessageRow, QuoteRow, ReactionRow, Clock, Service, TelegramStep }
+
+export { Tray } from "tray.slint";
+
+export component AppWindow inherits Window {
+    // Placeholder name.
+    in property <string> app-name: "MultiChat Pro";
+    in property <string> version;
+
+    in property <[AccountRow]> accounts;
+    in property <[ChatRow]> chats;
+    in-out property <[MessageRow]> messages;
+
+    in property <int> selected-account;
+    // Id of the open chat; empty when none is open.
+    in-out property <string> selected-chat;
+    in property <string> chat-name;
+    in property <string> chat-subtitle;
+    in property <bool> chat-is-group;
+    in property <int> chat-tint;
+    // Set it before chat-opened.
+    in property <bool> chat-read-only;
+    // Empty shows the silhouette.
+    in property <image> chat-avatar;
+
+    // State of the selected account.
+    in property <Connection> connection;
+    // Login code; an empty image shows a spinner.
+    in property <image> qr;
+    // Login of the selected account when it is on Telegram and logged out.
+    in-out property <TelegramStep> telegram-step;
+    // In plain words; empty for none.
+    in property <string> telegram-error;
+    in property <string> telegram-hint;
+    // Follows Windows until set.
+    in-out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+
+    // Text in the input. Save and swap it when the chat changes, so it never goes to the wrong chat.
+    in-out property <string> draft <=> conversation.draft;
+    in-out property <string> query <=> chat-list.query;
+    in-out property <ChatFilter> filter <=> chat-list.filter;
+    out property <bool> at-newest: conversation.at-newest;
+    in-out property <bool> about-open;
+    in-out property <bool> emoji-open <=> conversation.emoji-open;
+    out property <bool> replying: conversation.is-replying;
+    out property <bool> editing: conversation.is-editing;
+
+    callback select-account(int);
+    // WhatsApp.
+    callback add-account();
+    callback add-telegram-account();
+    // The values are secrets: not kept in the window, and not for a log.
+    callback submit-api-keys(/* id */ string, /* hash */ string);
+    callback submit-phone(string);
+    callback submit-code(string);
+    callback submit-password(string);
+    callback open-link(string);
+    callback select-chat(string);
+    callback send(string);
+    // These name a message by id and `sender-jid`.
+    callback send-reply(/* text */ string, /* id */ string, /* sender */ string);
+    // An empty emoji takes the reaction back.
+    callback react(/* id */ string, /* sender */ string, /* emoji */ string);
+    callback edit-message(/* id */ string, /* sender */ string, /* text */ string);
+    // The user has confirmed.
+    callback delete-message(/* id */ string, /* sender */ string);
+    // Answer with show-message when the quoted message is loaded.
+    callback quote-clicked(/* id */ string, /* sender */ string);
+    callback search(string);
+    callback filter-changed(ChatFilter);
+    callback load-older();
+    pure callback initial(string) -> string;
+
+    // After `messages` was replaced: jump to the newest one and focus the input.
+    public function chat-opened() {
+        conversation.reset();
+        conversation.show-newest();
+        conversation.focus-input();
+    }
+    // After a row was added at the end. Follows it when the user was at the end, or when forced.
+    public function message-added(force: bool) {
+        if force || conversation.at-newest { conversation.show-newest(); }
+    }
+    // After `count` rows were put on top by load-older.
+    public function older-added(count: int) { conversation.older-added(count); }
+
+    // Scrolls to a row of `messages` and highlights it briefly.
+    public function show-message(row: int) { conversation.show-message(row); }
+    // Give text back that could not be sent as a reply or saved as an edit.
+    public function start-reply(message: MessageRow) { conversation.start-reply(message); }
+    public function start-edit(message: MessageRow, text: string) { conversation.start-edit(message, text); }
+    // After Timeline::renumber: a reply being written follows its message.
+    public function message-renumbered(old: string, sender: string, new: string) {
+        conversation.renumbered(old, sender, new);
+    }
+    // A line at the bottom of the window for a few seconds.
+    public function show-notice(text: string) {
+        root.notice = text;
+        notice-timer.running = false;
+        notice-timer.running = true;
+    }
+    out property <string> notice;
+    notice-timer := Timer {
+        interval: 5s;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.notice = "";
+        }
+    }
+
+    title: app-name;
+    icon: @image-url("icons/app.svg");
+    preferred-width: 1200px;
+    preferred-height: 760px;
+    min-width: 760px;
+    min-height: 480px;
+    background: Theme.panel;
+    default-font-family: "Segoe UI";
+    default-font-size: 14px;
+
+    init => { Theme.dark = root.dark; }
+    changed dark => {
+        Theme.dark = root.dark;
+        if (Palette.color-scheme == ColorScheme.dark) != root.dark {
+            Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
+        }
+    }
+
+    // The hidden input would keep the focus and swallow the shortcuts.
+    changed selected-chat => {
+        if root.selected-chat == "" {
+            conversation.reset();
+            // The login form takes the focus itself.
+            if !(root.logged-out && root.telegram) { scope.focus(); }
+        }
+    }
+
+    property <bool> telegram: accounts[selected-account].service == Service.telegram;
+    property <bool> logged-out: connection == Connection.logged-out && selected-chat == "";
+    property <bool> show-qr: logged-out && !telegram;
+    property <bool> add-open;
+    property <length> add-x;
+    property <length> add-y;
+    function close-add() {
+        root.add-open = false;
+        if root.selected-chat == "" { scope.focus(); } else { conversation.focus-input(); }
+    }
+
+    forward-focus: scope;
+    scope := FocusScope {
+        capture-key-pressed(event) => {
+            if event.modifiers.control && !event.modifiers.alt && !event.modifiers.shift {
+                // Digits compare by character, so Ctrl+1 to Ctrl+9 map to rows 0 to 8.
+                if event.text.is-float() && event.text.to-float() >= 1 && event.text.to-float() <= 9 {
+                    if event.text.to-float() <= root.accounts.length {
+                        root.select-account(event.text.to-float() - 1);
+                    }
+                    return accept;
+                }
+                if event.text == "f" {
+                    chat-list.focus-search();
+                    return accept;
+                }
+            }
+            reject
+        }
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                if root.about-open {
+                    root.about-open = false;
+                } else if conversation.dismiss() {
+                } else if root.selected-chat != "" {
+                    root.select-chat("");
+                }
+                return accept;
+            }
+            reject
+        }
+
+        HorizontalLayout {
+            // Out of the window's size computation, which the chat list's width depends on.
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            Rail {
+                accounts: root.accounts;
+                selected: root.selected-account;
+                initial(name) => { root.initial(name) }
+                select(i) => { root.select-account(i); }
+                add(x, y) => {
+                    root.add-x = x;
+                    root.add-y = y;
+                    root.add-open = true;
+                }
+                toggle-theme => { root.dark = !root.dark; }
+                about => { root.about-open = true; }
+            }
+            chat-list := ChatList {
+                width: (root.width * 0.33).clamp(300px, 430px);
+                title: root.app-name;
+                chats: root.chats;
+                selected-chat: root.selected-chat;
+                connection: root.connection;
+                telegram: root.telegram;
+                select(id) => { root.select-chat(id); }
+                search(text) => { root.search(text); }
+                filter-changed(f) => { root.filter-changed(f); }
+                toggle-theme => { root.dark = !root.dark; }
+                about => { root.about-open = true; }
+                scan-again => { root.select-chat(""); }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                conversation := Conversation {
+                    visible: root.selected-chat != "";
+                    name: root.chat-name;
+                    subtitle: root.chat-subtitle;
+                    is-group: root.chat-is-group;
+                    tint: root.chat-tint;
+                    read-only: root.chat-read-only;
+                    telegram: root.telegram;
+                    avatar: root.chat-avatar;
+                    messages <=> root.messages;
+                    send(text) => { root.send(text); }
+                    send-reply(text, id, sender) => { root.send-reply(text, id, sender); }
+                    react(id, sender, emoji) => { root.react(id, sender, emoji); }
+                    edit(id, sender, text) => { root.edit-message(id, sender, text); }
+                    delete(id, sender) => { root.delete-message(id, sender); }
+                    quote-clicked(id, sender) => { root.quote-clicked(id, sender); }
+                    load-older => { root.load-older(); }
+                    copy(text) => {
+                        clipboard.text = text;
+                        clipboard.select-all();
+                        clipboard.copy();
+                        clipboard.text = "";
+                    }
+                }
+                if root.selected-chat == "" && !root.logged-out: EmptyScreen { app-name: root.app-name; encrypted: !root.telegram; }
+                if root.show-qr: QrScreen { qr: root.qr; again: root.chats.length > 0; }
+                if root.logged-out && root.telegram: TelegramLogin {
+                    account: root.accounts[root.selected-account].id;
+                    step <=> root.telegram-step;
+                    error: root.telegram-error;
+                    hint: root.telegram-hint;
+                    submit-api-keys(id, hash) => { root.submit-api-keys(id, hash); }
+                    submit-phone(phone) => { root.submit-phone(phone); }
+                    submit-code(code) => { root.submit-code(code); }
+                    submit-password(password) => { root.submit-password(password); }
+                    open-link(url) => { root.open-link(url); }
+                }
+            }
+        }
+        // Slint reaches the clipboard only through a text input.
+        clipboard := TextInput { visible: false; width: 0px; height: 0px; single-line: false; }
+        if root.notice != "": Rectangle {
+            x: 84px;
+            y: root.height - self.height - 24px;
+            width: min(notice-text.preferred-width + 40px, 460px);
+            height: 48px;
+            border-radius: 12px;
+            background: Theme.notice;
+            accessible-role: text;
+            accessible-label: root.notice;
+            notice-text := Text {
+                x: 20px;
+                width: parent.width - 40px;
+                text: root.notice;
+                overflow: elide;
+                font-size: 14px;
+                color: white;
+            }
+        }
+        if root.add-open: TouchArea { clicked => { root.close-add(); } }
+        if root.add-open: AddMenu {
+            x: root.add-x;
+            y: min(root.add-y, root.height - self.height - 12px);
+            close => { root.close-add(); }
+            chosen(service) => {
+                root.close-add();
+                if service == Service.telegram { root.add-telegram-account(); } else { root.add-account(); }
+            }
+        }
+        if root.about-open: AboutDialog {
+            app-name: root.app-name;
+            version: root.version;
+            close => { root.about-open = false; }
+        }
+    }
+}

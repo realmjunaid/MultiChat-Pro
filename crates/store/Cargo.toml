@@ -1,0 +1,12 @@
+[package]
+name = "app-store"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+app-core.workspace = true
+anyhow.workspace = true
+rusqlite = { version = "0.43", features = ["bundled", "functions"] }
+
+[dev-dependencies]
+tempfile = "3"

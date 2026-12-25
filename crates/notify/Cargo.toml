@@ -1,0 +1,12 @@
+[package]
+name = "app-notify"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+log.workspace = true
+
+[dependencies.windows]
+version = "0.62.2"
+features = ["Data_Xml_Dom", "UI_Notifications", "Foundation_Collections", "Win32_System_Registry"]

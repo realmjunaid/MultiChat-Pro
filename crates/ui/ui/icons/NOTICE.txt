@@ -1,0 +1,2 @@
+Icons: Material Icons by Google, Apache License 2.0 (see LICENSE-APACHE).
+https://github.com/google/material-design-icons

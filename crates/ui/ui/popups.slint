@@ -1,0 +1,276 @@
+import { Theme, MessageRow, Tick, Clock, Service } from "theme.slint";
+import { Icon, Icons, IconButton, ServiceMark } from "icons.slint";
+
+component Card inherits Rectangle {
+    border-radius: 14px;
+    background: Theme.card;
+    border-width: 1px;
+    border-color: Theme.line;
+    // Clicks beside the buttons must not reach what lies below.
+    TouchArea { }
+}
+
+export component EmojiPanel inherits Card {
+    callback picked(string);
+    width: 10 * 38px + 16px;
+    height: 6 * 38px + 16px;
+    for emoji[i] in [
+        "😀", "😃", "😄", "😁", "😆", "😅", "😂", "🤣", "😊", "😇",
+        "🙂", "😉", "😍", "🥰", "😘", "😋", "😜", "🤔", "😐", "🙄",
+        "😴", "😷", "🥳", "😎", "😕", "😢", "😭", "😤", "😡", "🤯",
+        "😱", "🥺", "🤲", "👍", "👎", "👌", "✌️", "🤞", "👏", "🙏",
+        "💪", "👋", "❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "💔",
+        "🔥", "✨", "🎉", "🎂", "🌹", "🌙", "☀️", "⭐", "✅", "❌"
+    ]: Rectangle {
+        x: 8px + mod(i, 10) * 38px;
+        y: 8px + floor(i / 10) * 38px;
+        width: 38px;
+        height: 38px;
+        border-radius: 8px;
+        background: touch.has-hover ? Theme.selected : transparent;
+        accessible-role: button;
+        accessible-label: emoji;
+        accessible-action-default => { root.picked(emoji); }
+        touch := TouchArea { mouse-cursor: pointer; clicked => { root.picked(emoji); } }
+        Text { text: emoji; font-size: 22px; }
+    }
+}
+
+// Six quick emoji and a plus for the panel.
+export component ReactionBar inherits Card {
+    in property <string> own;
+    callback picked(string);
+    callback more();
+    width: 7 * 42px + 12px;
+    height: 50px;
+    border-radius: 25px;
+    for emoji[i] in ["👍", "❤️", "😂", "😮", "😢", "🙏"]: Rectangle {
+        x: 6px + i * 42px;
+        width: 40px;
+        height: 40px;
+        border-radius: 20px;
+        background: emoji == root.own || touch.has-hover ? Theme.selected : transparent;
+        accessible-role: button;
+        accessible-label: emoji;
+        accessible-action-default => { root.picked(emoji); }
+        touch := TouchArea { mouse-cursor: pointer; clicked => { root.picked(emoji); } }
+        Text { text: emoji; font-size: 25px; }
+    }
+    IconButton { x: 6px + 6 * 42px; icon: Icons.add; label: "More reactions"; clicked => { root.more(); } }
+}
+
+component Entry inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> current;
+    in property <color> tint: Theme.text;
+    callback clicked;
+    height: 40px;
+    border-radius: 10px;
+    background: current || touch.has-hover ? Theme.selected : transparent;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { root.clicked(); }
+    Icon { x: 12px; size: 20px; source: root.icon; colorize: root.tint; }
+    Text { x: 44px; text: root.text; font-size: 14.5px; color: root.tint; }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component MessageMenu inherits Card {
+    in property <MessageRow> message;
+    in property <bool> read-only;
+    // Its limits are wider: two days to edit, none to delete.
+    in property <bool> telegram;
+    callback reply();
+    callback copy();
+    callback edit();
+    callback delete();
+    callback close();
+
+    // The server must know the message before it can be changed.
+    property <bool> own: message.from-me && message.tick != Tick.pending && message.tick != Tick.failed;
+    property <bool> can-edit: own && !read-only && message.is-text
+        && Clock.within(message.timestamp, telegram ? 2 * 24 * 3600 : 15 * 60);
+    property <bool> can-delete: own && (telegram || Clock.within(message.timestamp, 2 * 24 * 3600));
+    // Reply, copy, edit, delete; -1 before the first arrow key.
+    property <int> current: -1;
+
+    function allowed(i: int) -> bool { (i == 0 && !read-only) || i == 1 || (i == 2 && can-edit) || (i == 3 && can-delete) }
+    function move(step: int) {
+        root.current = mod(root.current < 0 && step < 0 ? 3 : root.current + step, 4);
+        // Copy is always there.
+        if !root.allowed(root.current) { root.current = mod(root.current + step, 4); }
+        if !root.allowed(root.current) { root.current = mod(root.current + step, 4); }
+        if !root.allowed(root.current) { root.current = mod(root.current + step, 4); }
+    }
+    function run(i: int) {
+        if i == 0 { root.reply(); }
+        if i == 1 { root.copy(); }
+        if i == 2 { root.edit(); }
+        if i == 3 { root.delete(); }
+    }
+
+    width: 210px;
+    height: 16px + 40px * (1 + (read-only ? 0 : 1) + (can-edit ? 1 : 0) + (can-delete ? 1 : 0));
+    accessible-role: list;
+    init => { keys.focus(); }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.DownArrow { root.move(1); return accept; }
+            if event.text == Key.UpArrow { root.move(-1); return accept; }
+            if event.text == Key.Return || event.text == Key.Space { root.run(root.current); return accept; }
+            if event.text == Key.Escape { root.close(); return accept; }
+            reject
+        }
+    }
+    VerticalLayout {
+        padding: 8px;
+        if !root.read-only: Entry { icon: Icons.reply; text: "Reply"; current: root.current == 0; clicked => { root.run(0); } }
+        Entry { icon: Icons.copy; text: "Copy"; current: root.current == 1; clicked => { root.run(1); } }
+        if root.can-edit: Entry { icon: Icons.edit; text: "Edit"; current: root.current == 2; clicked => { root.run(2); } }
+        if root.can-delete: Entry {
+            icon: Icons.delete;
+            text: "Delete for everyone";
+            tint: Theme.danger;
+            current: root.current == 3;
+            clicked => { root.run(3); }
+        }
+    }
+}
+
+// What "+" offers.
+export component AddMenu inherits Card {
+    callback chosen(Service);
+    callback close();
+    property <int> current: -1;
+    width: 240px;
+    height: 96px;
+    accessible-role: list;
+    init => { keys.focus(); }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.DownArrow || event.text == Key.UpArrow {
+                root.current = root.current == -1 && event.text == Key.UpArrow ? 1 : mod(root.current + 1, 2);
+                return accept;
+            }
+            if (event.text == Key.Return || event.text == Key.Space) && root.current >= 0 {
+                root.chosen(root.current == 1 ? Service.telegram : Service.whats-app);
+                return accept;
+            }
+            if event.text == Key.Escape { root.close(); return accept; }
+            reject
+        }
+    }
+    VerticalLayout {
+        padding: 8px;
+        for name[i] in ["Add WhatsApp account", "Add Telegram account"]: Entry {
+            text: name;
+            current: root.current == i;
+            clicked => { root.chosen(i == 1 ? Service.telegram : Service.whats-app); }
+            ServiceMark { x: 12px; size: 20px; service: i == 1 ? Service.telegram : Service.whats-app; }
+        }
+    }
+}
+
+// Who reacted with what.
+export component ReactionList inherits Card {
+    in property <MessageRow> message;
+    callback remove();
+    width: 260px;
+    height: min(320px, 16px + root.message.reactions.length * 48px);
+    Flickable {
+        y: 8px;
+        height: parent.height - 16px;
+        content-height: root.message.reactions.length * 48px;
+        for reaction[i] in root.message.reactions: Rectangle {
+            x: 8px;
+            y: i * 48px;
+            width: root.width - 16px;
+            height: 48px;
+            border-radius: 10px;
+            background: reaction.from-me && touch.has-hover ? Theme.selected : transparent;
+            Text {
+                x: 12px;
+                y: reaction.from-me ? 6px : (parent.height - self.height) / 2;
+                width: parent.width - 60px;
+                text: reaction.name;
+                overflow: elide;
+                font-size: 14.5px;
+                color: Theme.text;
+            }
+            if reaction.from-me: Text { x: 12px; y: 27px; text: "Click to remove"; font-size: 12px; color: Theme.muted; }
+            Text { x: parent.width - 38px; text: reaction.emoji; font-size: 21px; }
+            touch := TouchArea {
+                enabled: reaction.from-me;
+                mouse-cursor: pointer;
+                clicked => { root.remove(); }
+            }
+        }
+    }
+}
+
+component DialogButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> focused;
+    callback clicked;
+    width: label.preferred-width + 48px;
+    height: 40px;
+    border-radius: 20px;
+    background: primary ? Theme.danger : touch.has-hover ? Theme.hover : transparent;
+    border-width: focused ? 2px : primary ? 0px : 1px;
+    border-color: focused ? Theme.text : Theme.line;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { root.clicked(); }
+    label := Text {
+        text: root.text;
+        font-size: 14px;
+        font-weight: 500;
+        color: !root.primary ? Theme.accent : Theme.dark ? #0a0a0a : white;
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component DeleteDialog inherits Rectangle {
+    callback confirm();
+    callback cancel();
+    // Cancel has the focus first, so a stray Enter deletes nothing.
+    property <bool> on-delete;
+    background: #00000066;
+    init => { keys.focus(); }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.cancel(); return accept; }
+            if event.text == Key.Tab || event.text == Key.LeftArrow || event.text == Key.RightArrow {
+                root.on-delete = !root.on-delete;
+                return accept;
+            }
+            if event.text == Key.Return || event.text == Key.Space {
+                if root.on-delete { root.confirm(); } else { root.cancel(); }
+                return accept;
+            }
+            reject
+        }
+    }
+    TouchArea { clicked => { root.cancel(); } scroll-event(event) => { accept } }
+    Card {
+        width: 420px;
+        height: 170px;
+        border-radius: 20px;
+        accessible-role: groupbox;
+        accessible-label: "Delete message for everyone?";
+        Text { x: 28px; y: 26px; text: "Delete message for everyone?"; font-size: 18px; font-weight: 500; color: Theme.text; }
+        Text { x: 28px; y: 58px; text: "This cannot be undone."; font-size: 14px; color: Theme.muted; }
+        HorizontalLayout {
+            y: parent.height - 64px;
+            height: 40px;
+            padding-right: 24px;
+            spacing: 10px;
+            alignment: end;
+            DialogButton { text: "Cancel"; focused: !root.on-delete; clicked => { root.cancel(); } }
+            DialogButton { text: "Delete for everyone"; primary: true; focused: root.on-delete; clicked => { root.confirm(); } }
+        }
+    }
+}

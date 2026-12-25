@@ -1,0 +1,324 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, MessageRow, QuoteRow } from "theme.slint";
+import { Icons, IconButton, Avatar } from "icons.slint";
+import { MessageItem } from "message.slint";
+import { Composer, EditBar } from "composer.slint";
+import { EmojiPanel, ReactionBar, MessageMenu, ReactionList, DeleteDialog } from "popups.slint";
+
+enum Popup { none, menu, react, panel, reactions, delete }
+
+export component Conversation inherits Rectangle {
+    in property <string> name;
+    in property <string> subtitle;
+    in property <bool> is-group;
+    in property <int> tint;
+    in property <bool> read-only;
+    in property <bool> telegram;
+    in property <image> avatar;
+    in-out property <[MessageRow]> messages;
+    in-out property <string> draft <=> composer.draft;
+    in-out property <bool> emoji-open;
+    callback send(string);
+    callback send-reply(string, string, string);
+    callback react(string, string, string);
+    callback edit(string, string, string);
+    callback delete(string, string);
+    callback quote-clicked(string, string);
+    callback load-older();
+    callback copy(string);
+
+    // What the open popup is about, and where it was asked for.
+    property <Popup> popup;
+    property <MessageRow> target;
+    property <length> popup-x;
+    property <length> popup-y;
+    property <MessageRow> replying;
+    out property <bool> is-replying;
+    property <MessageRow> edited;
+    property <string> edit-text;
+    property <int> edit-session;
+    property <length> edit-height;
+    out property <bool> is-editing;
+    property <string> highlighted;
+
+    property <length> below: list.content-height + list.content-y - list.height;
+    out property <bool> at-newest: below < 40px;
+
+    public function focus-input() { composer.focus-input(); }
+    public function show-newest() {
+        list.ensure-row-visible(root.messages.length - 1, ScrollBehavior.instant);
+    }
+    // Call after `count` older rows were put on top. The list keeps its place by itself
+    // unless its very first row was showing; then keep that row in view.
+    public function older-added(count: int) {
+        prepended.count = count;
+        prepended.running = count > 0;
+    }
+    public function show-message(row: int) {
+        list.ensure-row-visible(row, ScrollBehavior.instant);
+        root.highlighted = root.messages[row].sender-jid + " " + root.messages[row].id;
+        flash.running = false;
+        flash.running = true;
+    }
+    public function start-reply(message: MessageRow) {
+        if root.read-only { return; }
+        root.is-editing = false;
+        root.replying = message;
+        root.is-replying = true;
+        composer.focus-input();
+    }
+    public function start-edit(message: MessageRow, text: string) {
+        root.is-replying = false;
+        root.emoji-open = false;
+        root.edited = message;
+        root.edit-text = text;
+        root.edit-session += 1;
+        root.is-editing = true;
+    }
+    // A message in use here got another id.
+    public function renumbered(old: string, sender: string, new: string) {
+        if root.replying.id == old && root.replying.sender-jid == sender { root.replying.id = new; }
+        if root.edited.id == old && root.edited.sender-jid == sender { root.edited.id = new; }
+        if root.target.id == old && root.target.sender-jid == sender { root.target.id = new; }
+    }
+    // Forgets everything that belongs to the chat shown so far.
+    public function reset() {
+        root.popup = Popup.none;
+        root.is-replying = false;
+        root.is-editing = false;
+        root.emoji-open = false;
+        root.highlighted = "";
+    }
+    // For Esc: closes the topmost thing and says whether there was one.
+    public function dismiss() -> bool {
+        if root.popup != Popup.none {
+            root.close-popup();
+            return true;
+        }
+        if root.emoji-open {
+            root.emoji-open = false;
+            return true;
+        }
+        if root.is-editing {
+            root.end-edit();
+            return true;
+        }
+        if root.is-replying {
+            root.is-replying = false;
+            return true;
+        }
+        false
+    }
+
+    function close-popup() {
+        root.popup = Popup.none;
+        if !root.is-editing { composer.focus-input(); }
+    }
+    function end-edit() {
+        root.is-editing = false;
+        composer.focus-input();
+    }
+    function open(popup: Popup, message: MessageRow, x: length, y: length) {
+        root.emoji-open = false;
+        root.target = message;
+        root.popup-x = x - root.absolute-position.x;
+        root.popup-y = y - root.absolute-position.y;
+        root.popup = popup;
+    }
+    function submit() {
+        if composer.draft != "" && !root.read-only {
+            // Cleared first, so that a handler can give the text back.
+            let text = composer.draft;
+            let reply = root.is-replying;
+            root.emoji-open = false;
+            root.is-replying = false;
+            composer.draft = "";
+            if reply {
+                root.send-reply(text, root.replying.id, root.replying.sender-jid);
+            } else {
+                root.send(text);
+            }
+        }
+    }
+    function pick(emoji: string) {
+        root.close-popup();
+        // The same one again takes it back.
+        root.react(root.target.id, root.target.sender-jid, emoji == root.target.own-reaction ? "" : emoji);
+    }
+
+    background: Theme.wallpaper;
+    changed read-only => {
+        if root.read-only {
+            root.reset();
+            if root.visible { composer.focus-input(); }
+        }
+    }
+
+    prepended := Timer {
+        property <int> count;
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if list.content-y > -120px {
+                list.ensure-row-visible(self.count, ScrollBehavior.instant);
+            }
+        }
+    }
+    flash := Timer {
+        interval: 1500ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.highlighted = "";
+        }
+    }
+
+    VerticalLayout {
+        Rectangle {
+            height: 64px;
+            background: Theme.panel;
+            Avatar { x: 16px; size: 40px; tint: root.tint; is-group: root.is-group; picture: root.avatar; }
+            Text {
+                x: 71px;
+                y: root.subtitle == "" ? (parent.height - self.height) / 2 : 12px;
+                width: parent.width - 100px;
+                text: root.name;
+                overflow: elide;
+                font-size: 16px;
+                font-weight: 500;
+                color: Theme.text;
+            }
+            if root.subtitle != "": Text {
+                x: 71px;
+                y: 35px;
+                width: parent.width - 100px;
+                text: root.subtitle;
+                overflow: elide;
+                font-size: 13px;
+                color: Theme.muted;
+            }
+            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
+        }
+
+        area := Rectangle {
+            property <length> last-height;
+            // Kept from before a resize: a new height also changes the list's estimates.
+            property <bool> follow: true;
+            init => { self.last-height = self.height; }
+            vertical-stretch: 1;
+            min-height: 100px;
+            clip: true;
+            // The input grew or shrank: stay at the newest message.
+            changed height => {
+                if self.follow { root.show-newest(); }
+                self.last-height = self.height;
+            }
+            list := ListView {
+                height: area.height;
+                // A short conversation sits just above the input, not at the top.
+                y: max(0px, area.height - self.content-height);
+                changed content-y => {
+                    if area.height == area.last-height { area.follow = root.at-newest; }
+                    if self.content-y > -600px && self.content-height > self.height { root.load-older(); }
+                }
+                for message[i] in root.messages: MessageItem {
+                    message: message;
+                    is-group: root.is-group;
+                    highlighted: root.highlighted != "" && root.highlighted == message.sender-jid + " " + message.id;
+                    expand => { root.messages[i].expanded = true; }
+                    quote-clicked => { root.quote-clicked(message.quote.id, message.quote.sender-jid); }
+                    menu(x, y) => { root.open(Popup.menu, message, x, y); }
+                    react(x, y) => { root.open(Popup.react, message, x, y); }
+                    show-reactions(x, y) => { root.open(Popup.reactions, message, x, y); }
+                }
+            }
+            if root.below > 160px: Rectangle {
+                x: parent.width - 60px;
+                y: parent.height - 56px;
+                width: 42px;
+                height: 42px;
+                border-radius: 21px;
+                background: Theme.card;
+                border-width: 1px;
+                border-color: Theme.line;
+                IconButton { size: 42px; icon: Icons.down; label: "Scroll to the newest message"; clicked => { root.show-newest(); } }
+            }
+        }
+
+        composer := Composer {
+            read-only: root.read-only;
+            // Makes room for the bar that covers it.
+            min-space: root.is-editing ? root.edit-height : 0px;
+            quote: root.is-replying ? {
+                name: root.replying.author,
+                body: root.replying.body,
+                tint: root.replying.from-me ? 0 : root.replying.tint,
+            } : { };
+            send => { root.submit(); }
+            cancel-reply => { root.is-replying = false; }
+            emoji => { root.emoji-open = !root.emoji-open; }
+        }
+    }
+
+    if root.is-editing: EditBar {
+        y: root.height - self.height;
+        original: root.edit-text;
+        session: root.edit-session;
+        resized(height) => { root.edit-height = height; }
+        cancel => { root.end-edit(); }
+        save(text) => {
+            if text != "" {
+                root.end-edit();
+                if text != root.edited.body { root.edit(root.edited.id, root.edited.sender-jid, text); }
+            }
+        }
+    }
+
+    if root.emoji-open: TouchArea { clicked => { root.emoji-open = false; } }
+    if root.emoji-open: EmojiPanel {
+        x: 12px;
+        y: root.height - composer.height - self.height;
+        picked(emoji) => { composer.draft += emoji; composer.focus-input(); }
+    }
+
+    if root.popup != Popup.none: TouchArea {
+        clicked => { root.close-popup(); }
+        scroll-event(event) => { accept }
+    }
+    if root.popup == Popup.menu: menu := MessageMenu {
+        x: root.popup-x.clamp(12px, root.width - self.width - 12px);
+        y: root.popup-y.clamp(70px, max(70px, root.height - self.height - 12px));
+        message: root.target;
+        read-only: root.read-only;
+        telegram: root.telegram;
+        close => { root.close-popup(); }
+        reply => { root.popup = Popup.none; root.start-reply(root.target); }
+        copy => { root.copy(root.target.body); root.close-popup(); }
+        edit => { root.popup = Popup.none; root.start-edit(root.target, root.target.body); }
+        delete => { root.popup = Popup.delete; }
+    }
+    if root.popup == Popup.menu || root.popup == Popup.react: ReactionBar {
+        x: root.popup-x.clamp(12px, root.width - self.width - 12px);
+        // Above the menu, which moves up when it lacks room below.
+        y: max(12px, (root.popup == Popup.menu ? min(root.popup-y, root.height - 190px) : root.popup-y) - 56px);
+        own: root.target.own-reaction;
+        picked(emoji) => { root.pick(emoji); }
+        more => { root.popup = Popup.panel; }
+    }
+    if root.popup == Popup.panel: EmojiPanel {
+        x: root.popup-x.clamp(12px, root.width - self.width - 12px);
+        y: root.popup-y.clamp(12px, root.height - self.height - 12px);
+        picked(emoji) => { root.pick(emoji); }
+    }
+    if root.popup == Popup.reactions: ReactionList {
+        x: root.popup-x.clamp(12px, root.width - self.width - 12px);
+        y: max(12px, root.popup-y - self.height - 6px);
+        message: root.target;
+        remove => { root.pick(root.target.own-reaction); }
+    }
+    if root.popup == Popup.delete: DeleteDialog {
+        cancel => { root.close-popup(); }
+        confirm => { root.close-popup(); root.delete(root.target.id, root.target.sender-jid); }
+    }
+}

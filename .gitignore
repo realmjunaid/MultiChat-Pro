@@ -1,0 +1,8 @@
+target/
+target-*/
+*.db
+*.db-*
+/data/
+
+# The Telegram API keys of whoever builds the app.
+/telegram-keys.txt

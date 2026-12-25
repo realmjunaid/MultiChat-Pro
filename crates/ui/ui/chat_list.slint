@@ -1,0 +1,275 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, ChatRow, ChatFilter, Connection, Tick } from "theme.slint";
+import { Icon, Icons, IconButton, Avatar, Badge, TickIcon } from "icons.slint";
+
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    callback clicked;
+    height: 32px;
+    width: label.preferred-width + 24px;
+    border-radius: 16px;
+    border-width: on ? 0px : 1px;
+    border-color: Theme.line;
+    background: on ? Theme.chip-on : touch.has-hover ? Theme.hover : transparent;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-checkable: true;
+    accessible-checked: on;
+    accessible-action-default => { root.clicked(); }
+    label := Text {
+        text: root.text;
+        font-size: 14px;
+        font-weight: 500;
+        color: root.on ? Theme.chip-on-text : Theme.muted;
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component ChatItem inherits Rectangle {
+    in property <ChatRow> chat;
+    in property <bool> selected;
+    callback clicked;
+
+    height: 72px;
+    accessible-role: list-item;
+    accessible-label: chat.name + ", " + chat.sender + chat.preview + ", " + chat.time;
+    accessible-item-selected: selected;
+    accessible-action-default => { root.clicked(); }
+
+    touch := TouchArea { clicked => { root.clicked(); } }
+
+    Rectangle {
+        x: 10px;
+        width: parent.width - 20px;
+        height: 72px;
+        border-radius: 12px;
+        background: root.selected ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
+
+        Avatar {
+            x: 10px;
+            tint: root.chat.tint;
+            is-group: root.chat.is-group;
+            picture: root.chat.avatar;
+        }
+        name := Text {
+            x: 74px;
+            y: 13px;
+            width: parent.width - self.x - time.width - 18px;
+            text: root.chat.name;
+            overflow: elide;
+            font-size: 16px;
+            color: Theme.text;
+        }
+        time := Text {
+            x: parent.width - self.width - 10px;
+            y: 17px;
+            width: self.preferred-width;
+            text: root.chat.time;
+            font-size: 12px;
+            font-weight: root.chat.unread > 0 ? 600 : 400;
+            color: root.chat.unread > 0 ? Theme.accent : Theme.muted;
+        }
+        property <length> marks: (root.chat.unread > 0 ? badge.width + 8px : 0px) + (root.chat.muted ? 26px : 0px);
+        if root.chat.tick != Tick.none: TickIcon {
+            x: 74px;
+            y: 40px;
+            size: 18px;
+            tick: root.chat.tick;
+        }
+        if root.chat.deleted: Icon {
+            x: 74px;
+            y: 41px;
+            size: 16px;
+            source: Icons.block;
+            colorize: Theme.muted;
+        }
+        if root.chat.muted: Icon {
+            x: parent.width - self.width - 8px - (root.chat.unread > 0 ? badge.width + 6px : 0px);
+            y: 39px;
+            size: 20px;
+            source: Icons.muted;
+            colorize: Theme.muted;
+        }
+        Text {
+            x: 74px + (root.chat.tick != Tick.none ? 21px : root.chat.deleted ? 20px : 0px);
+            y: 38px;
+            width: parent.width - self.x - parent.marks - 10px;
+            text: root.chat.sender + root.chat.preview;
+            font-italic: root.chat.deleted;
+            overflow: elide;
+            font-size: 14px;
+            color: Theme.muted;
+        }
+        badge := Badge {
+            visible: root.chat.unread > 0;
+            x: parent.width - self.width - 10px;
+            y: 39px;
+            count: root.chat.unread;
+        }
+    }
+}
+
+export component ChatList inherits Rectangle {
+    in property <string> title;
+    in property <[ChatRow]> chats;
+    in property <string> selected-chat;
+    in property <Connection> connection;
+    in-out property <string> query <=> input.text;
+    in-out property <ChatFilter> filter;
+    callback select(string);
+    callback search(string);
+    callback filter-changed(ChatFilter);
+    callback toggle-theme();
+    callback about();
+    callback scan-again();
+    in property <bool> telegram;
+
+    public function focus-search() { input.focus(); }
+    function set-filter(f: ChatFilter) {
+        root.filter = f;
+        root.filter-changed(f);
+    }
+
+    background: Theme.panel;
+
+    VerticalLayout {
+        Rectangle {
+            height: 64px;
+            Text {
+                x: 20px;
+                text: root.title;
+                font-size: 22px;
+                font-weight: 700;
+                color: Theme.text;
+            }
+            menu-area := ContextMenuArea {
+                enabled: false;
+                Menu {
+                    MenuItem { title: Theme.dark ? "Light theme" : "Dark theme"; activated => { root.toggle-theme(); } }
+                    MenuItem { title: "About"; activated => { root.about(); } }
+                }
+            }
+            menu-button := IconButton {
+                x: parent.width - self.width - 14px;
+                icon: Icons.more;
+                label: "Menu";
+                clicked => { menu-area.show({ x: menu-button.x, y: menu-button.y + 42px }); }
+            }
+        }
+
+        // Without an open chat the login screen itself says it.
+        if root.connection != Connection.connected && (root.connection != Connection.logged-out || root.selected-chat != ""): Rectangle {
+            height: 58px;
+            Rectangle {
+                x: 20px;
+                y: 2px;
+                width: parent.width - 40px;
+                height: 48px;
+                border-radius: 12px;
+                background: Theme.dark ? #3a2c12 : #fdefc8;
+                Icon {
+                    x: 14px;
+                    size: 20px;
+                    source: root.connection == Connection.connecting ? Icons.schedule : Icons.error;
+                    colorize: Theme.warning;
+                }
+                Text {
+                    x: 46px;
+                    width: parent.width - 58px;
+                    overflow: elide;
+                    font-size: 14px;
+                    color: Theme.text;
+                    text: root.connection == Connection.connecting ? "Connecting…"
+                        : root.connection == Connection.offline ? "No connection. Messages will wait."
+                        : root.telegram ? "Logged out. Click to log in again."
+                        : "Logged out. Scan the QR code again.";
+                }
+                if root.connection == Connection.logged-out: TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.scan-again(); }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 40px;
+            Rectangle {
+                x: 20px;
+                width: parent.width - 40px;
+                border-radius: 20px;
+                background: Theme.field;
+                border-width: input.has-focus ? 2px : 0px;
+                border-color: Theme.accent;
+                clip: true;
+                Icon { x: 14px; size: 20px; source: Icons.search; colorize: Theme.muted; }
+                if input.text == "": Text {
+                    x: 46px;
+                    width: parent.width - 60px;
+                    text: "Search";
+                    font-size: 15px;
+                    color: Theme.muted;
+                }
+                input := TextInput {
+                    x: 46px;
+                    width: parent.width - 86px;
+                    height: 100%;
+                    vertical-alignment: center;
+                    font-size: 15px;
+                    color: Theme.text;
+                    accessible-role: text-input;
+                    accessible-label: "Search chats";
+                    edited => { root.search(self.text); }
+                    key-pressed(event) => {
+                        if event.text == Key.Escape {
+                            self.text = "";
+                            root.search("");
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+                if input.text != "": IconButton {
+                    x: parent.width - self.width - 4px;
+                    size: 32px;
+                    icon: Icons.close;
+                    label: "Clear search";
+                    clicked => { input.text = ""; root.search(""); }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            height: 52px;
+            padding-left: 20px;
+            padding-top: 10px;
+            padding-bottom: 10px;
+            spacing: 6px;
+            alignment: start;
+            Chip { text: "All"; on: root.filter == ChatFilter.all; clicked => { root.set-filter(ChatFilter.all); } }
+            Chip { text: "Unread"; on: root.filter == ChatFilter.unread; clicked => { root.set-filter(ChatFilter.unread); } }
+            Chip { text: "Groups"; on: root.filter == ChatFilter.groups; clicked => { root.set-filter(ChatFilter.groups); } }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+            min-height: 80px;
+            ListView {
+                for chat in root.chats: ChatItem {
+                    chat: chat;
+                    selected: chat.id == root.selected-chat;
+                    clicked => { root.select(chat.id); }
+                }
+            }
+            if root.chats.length == 0: Text {
+                y: 48px;
+                width: 100%;
+                horizontal-alignment: center;
+                text: root.query != "" || root.filter != ChatFilter.all ? "No chats found" : "No chats yet";
+                font-size: 14px;
+                color: Theme.muted;
+            }
+        }
+    }
+    Rectangle { x: parent.width - 1px; width: 1px; background: Theme.line; }
+}

@@ -1,0 +1,155 @@
+// Material Icons, Apache-2.0. See icons/NOTICE.txt.
+import { Service, Theme, Tick } from "theme.slint";
+
+export global Icons {
+    out property <image> search: @image-url("icons/search.svg");
+    out property <image> more: @image-url("icons/more.svg");
+    out property <image> add: @image-url("icons/add.svg");
+    out property <image> send: @image-url("icons/send.svg");
+    out property <image> done: @image-url("icons/done.svg");
+    out property <image> done-all: @image-url("icons/done-all.svg");
+    out property <image> person: @image-url("icons/person.svg");
+    out property <image> group: @image-url("icons/group.svg");
+    out property <image> schedule: @image-url("icons/schedule.svg");
+    out property <image> error: @image-url("icons/error.svg");
+    out property <image> info: @image-url("icons/info.svg");
+    out property <image> close: @image-url("icons/close.svg");
+    out property <image> emoji: @image-url("icons/emoji.svg");
+    out property <image> chat: @image-url("icons/chat.svg");
+    out property <image> mic: @image-url("icons/mic.svg");
+    out property <image> lock: @image-url("icons/lock.svg");
+    out property <image> down: @image-url("icons/down.svg");
+    out property <image> reply: @image-url("icons/reply.svg");
+    out property <image> copy: @image-url("icons/copy.svg");
+    out property <image> edit: @image-url("icons/edit.svg");
+    out property <image> delete: @image-url("icons/delete.svg");
+    out property <image> block: @image-url("icons/block.svg");
+    out property <image> muted: @image-url("icons/muted.svg");
+    out property <image> theme: @image-url("icons/theme.svg");
+}
+
+export component Icon inherits Image {
+    in property <length> size: 24px;
+    width: size;
+    height: size;
+    colorize: Theme.icon;
+}
+
+// Tells the services apart without their logos.
+export component ServiceMark inherits Rectangle {
+    in property <Service> service;
+    in property <length> size: 16px;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    background: Theme.rail;
+    Rectangle {
+        width: root.size - 2px;
+        height: root.size - 2px;
+        border-radius: self.width / 2;
+        background: Theme.muted;
+        Text {
+            text: root.service == Service.telegram ? "T" : "W";
+            font-size: root.size * 0.58;
+            font-weight: 700;
+            color: Theme.rail;
+        }
+    }
+}
+
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <color> tint: Theme.icon;
+    in property <length> size: 40px;
+    out property <bool> has-hover: touch.has-hover;
+    callback clicked;
+
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    background: enabled && (touch.has-hover || keys.has-focus) ? Theme.selected : transparent;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: enabled;
+    accessible-action-default => { root.clicked(); }
+
+    keys := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+
+    Icon {
+        source: root.icon;
+        colorize: root.enabled ? root.tint : root.tint.with-alpha(0.35);
+    }
+}
+
+export component Avatar inherits Rectangle {
+    in property <length> size: 49px;
+    in property <int> tint;
+    in property <bool> is-group;
+    // Already cut round; empty shows the silhouette.
+    in property <image> picture;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    background: picture.width > 0 ? transparent : Theme.tint-bg[tint];
+    if root.picture.width > 0: Image {
+        width: root.size;
+        height: root.size;
+        source: root.picture;
+        accessible-role: none;
+    }
+    if root.picture.width == 0: Icon {
+        size: root.size * 0.58;
+        source: root.is-group ? Icons.group : Icons.person;
+        colorize: Theme.tint-fg[root.tint];
+    }
+}
+
+export component Badge inherits Rectangle {
+    in property <int> count;
+    in property <bool> small;
+    height: small ? 16px : 20px;
+    width: max(self.height, label.preferred-width + (small ? 8px : 10px));
+    border-radius: self.height / 2;
+    background: Theme.accent;
+    label := Text {
+        text: root.small && root.count > 99 ? "99+" : root.count > 999 ? "999+" : root.count;
+        color: Theme.on-accent;
+        font-size: root.small ? 10px : 12px;
+        font-weight: 600;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+}
+
+export component TickIcon inherits Icon {
+    in property <Tick> tick;
+    size: 16px;
+    source: tick == Tick.pending ? Icons.schedule
+        : tick == Tick.failed ? Icons.error
+        : tick == Tick.sent ? Icons.done : Icons.done-all;
+    colorize: tick == Tick.read ? Theme.tick-read
+        : tick == Tick.failed ? Theme.danger : Theme.bubble-meta;
+    accessible-role: image;
+    accessible-label: tick == Tick.pending ? "Waiting to send"
+        : tick == Tick.failed ? "Not sent"
+        : tick == Tick.sent ? "Sent"
+        : tick == Tick.delivered ? "Delivered" : "Read";
+}

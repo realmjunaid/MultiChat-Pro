@@ -1,0 +1,178 @@
+import { Theme, QuoteRow } from "theme.slint";
+import { Icon, Icons, IconButton } from "icons.slint";
+import { QuoteBlock } from "message.slint";
+
+// Text box that grows with its text. Enter submits, Shift+Enter adds a line.
+component GrowingInput inherits Flickable {
+    in-out property <string> text <=> input.text;
+    callback submit();
+    // Text set from outside leaves the cursor at the start.
+    public function focus-end() {
+        input.focus();
+        input.set-selection-offsets(1000000, 1000000);
+    }
+    height: min(max(input.preferred-height, 20px), 120px);
+    content-height: max(input.preferred-height, 20px);
+    interactive: false;
+    if input.text == "" && input.preedit-text == "": Text {
+        x: 0;
+        y: 0;
+        text: "Type a message";
+        font-size: 15px;
+        color: Theme.muted;
+    }
+    input := TextInput {
+        width: root.width;
+        height: root.content-height;
+        single-line: false;
+        wrap: word-wrap;
+        font-size: 15px;
+        color: Theme.text;
+        page-height: root.height;
+        accessible-role: text-input;
+        accessible-label: "Type a message";
+        accessible-placeholder-text: "Type a message";
+        key-pressed(event) => {
+            if event.text == Key.Return && !event.modifiers.shift {
+                root.submit();
+                return accept;
+            }
+            reject
+        }
+        cursor-position-changed(at) => {
+            if at.y + root.content-y < 0 {
+                root.content-y = -at.y;
+            } else if at.y + 20px + root.content-y > root.height {
+                root.content-y = root.height - at.y - 20px;
+            }
+        }
+    }
+}
+
+component RoundButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    callback clicked;
+    width: 40px;
+    height: 40px;
+    border-radius: 20px;
+    background: Theme.accent;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    Icon { size: 22px; source: root.icon; colorize: Theme.on-accent; }
+    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component Composer inherits Rectangle {
+    in-out property <string> draft <=> input.text;
+    // Shown above the input while replying; an empty name means not replying.
+    in property <QuoteRow> quote;
+    in property <length> min-space;
+    // A line of text instead of the input.
+    in property <bool> read-only;
+    callback send();
+    callback cancel-reply();
+    callback emoji();
+    public function focus-input() {
+        // The hidden input must not keep the keys.
+        if root.read-only { idle.focus(); } else { input.focus-end(); }
+    }
+
+    property <length> quote-height: quote.name == "" ? 0px : 57px;
+    height: read-only ? 64px : max(pill.height + 20px, root.min-space);
+    idle := FocusScope { width: 0px; height: 0px; }
+    if root.read-only: Rectangle {
+        background: Theme.panel;
+        Text { text: "Only admins can send messages"; font-size: 14px; color: Theme.muted; }
+    }
+    pill := Rectangle {
+        visible: !root.read-only;
+        x: 12px;
+        y: 8px;
+        width: parent.width - 24px;
+        height: 32px + root.quote-height + input.height;
+        border-radius: 26px;
+        background: Theme.composer;
+        border-width: 1px;
+        border-color: Theme.line;
+
+        if root.quote.name != "": QuoteBlock {
+            x: 12px;
+            y: 10px;
+            width: parent.width - 64px;
+            lines: 1;
+            quote: root.quote;
+            background: Theme.dark ? #1d1f1f : #f5f6f6;
+        }
+        if root.quote.name != "": IconButton {
+            x: parent.width - 46px;
+            y: 15px;
+            icon: Icons.close;
+            label: "Cancel reply";
+            clicked => { root.cancel-reply(); }
+        }
+        IconButton { x: 6px; y: parent.height - 46px; icon: Icons.add; label: "Attach (not available yet)"; enabled: false; }
+        IconButton { x: 46px; y: parent.height - 46px; icon: Icons.emoji; label: "Emoji"; clicked => { root.emoji(); } }
+        input := GrowingInput {
+            x: 94px;
+            y: 16px + root.quote-height;
+            width: parent.width - 94px - 56px;
+            submit => { root.send(); }
+        }
+        if input.text == "": IconButton { x: parent.width - 46px; y: parent.height - 46px; icon: Icons.mic; label: "Voice message (not available yet)"; enabled: false; }
+        if input.text != "": RoundButton {
+            x: parent.width - 46px;
+            y: parent.height - 46px;
+            icon: Icons.send;
+            label: "Send";
+            clicked => { root.send(); }
+        }
+    }
+}
+
+// Covers the composer while a message is edited, so the draft below stays as it is.
+export component EditBar inherits Rectangle {
+    in property <string> original;
+    // Counts the edits, so that the next one starts anew while the bar is open.
+    in property <int> session;
+    callback save(string);
+    callback resized(length);
+    callback cancel();
+    height: 20px + 32px + 44px + input.height;
+    background: Theme.wallpaper;
+    function begin() {
+        input.text = root.original;
+        input.focus-end();
+    }
+    init => { root.resized(self.height); root.begin(); }
+    changed height => { root.resized(self.height); }
+    changed session => { root.begin(); }
+    TouchArea { }
+    Rectangle {
+        x: 12px;
+        y: 8px;
+        width: parent.width - 24px;
+        height: parent.height - 20px;
+        border-radius: 26px;
+        background: Theme.composer;
+        border-width: 1px;
+        border-color: Theme.line;
+        Icon { x: 20px; y: 15px; size: 20px; source: Icons.edit; colorize: Theme.accent; }
+        Text { x: 52px; y: 15px; text: "Edit message"; font-size: 14px; font-weight: 600; color: Theme.accent; }
+        IconButton { x: parent.width - 46px; y: 6px; icon: Icons.close; label: "Cancel edit"; clicked => { root.cancel(); } }
+        input := GrowingInput {
+            x: 20px;
+            y: 60px;
+            width: parent.width - 20px - 60px;
+            submit => { root.save(self.text); }
+        }
+        RoundButton {
+            x: parent.width - 46px;
+            y: parent.height - 46px;
+            icon: Icons.done;
+            label: "Save";
+            clicked => { root.save(input.text); }
+        }
+    }
+}

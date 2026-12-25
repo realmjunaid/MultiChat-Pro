@@ -1,0 +1,114 @@
+import { Theme, AccountRow, Connection, Service } from "theme.slint";
+import { Icon, Icons, IconButton, Badge, ServiceMark } from "icons.slint";
+
+component AccountButton inherits Rectangle {
+    in property <AccountRow> account;
+    in property <int> index;
+    in property <bool> selected;
+    in property <string> initial;
+    callback clicked;
+
+    height: 52px;
+    accessible-role: tab;
+    accessible-label: account.name + (account.service == Service.telegram ? ", Telegram" : ", WhatsApp");
+    accessible-item-selected: selected;
+    accessible-action-default => { root.clicked(); }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Rectangle {
+        width: 48px;
+        height: 48px;
+        border-radius: 12px;
+        background: root.selected ? Theme.selected.darker(Theme.dark ? 0 : 0.05)
+            : touch.has-hover ? Theme.selected : transparent;
+        Rectangle {
+            width: 34px;
+            height: 34px;
+            border-radius: 17px;
+            background: Theme.tint-bg[mod(root.index, 8)];
+            clip: true;
+            Text {
+                text: root.initial;
+                color: Theme.tint-fg[mod(root.index, 8)];
+                font-size: 15px;
+                font-weight: 600;
+            }
+        }
+        if root.account.unread > 0: Badge {
+            x: parent.width - self.width;
+            y: 0;
+            small: true;
+            count: root.account.unread;
+        }
+        ServiceMark { x: 1px; y: 30px; service: root.account.service; }
+        // Not connected: a small mark on the avatar.
+        if root.account.connection != Connection.connected: Rectangle {
+            x: 31px;
+            y: 30px;
+            width: 16px;
+            height: 16px;
+            border-radius: 8px;
+            background: Theme.rail;
+            Icon {
+                size: 14px;
+                source: root.account.connection == Connection.connecting ? Icons.schedule : Icons.error;
+                colorize: root.account.connection == Connection.logged-out ? Theme.danger : Theme.warning;
+            }
+        }
+    }
+}
+
+export component Rail inherits Rectangle {
+    in property <[AccountRow]> accounts;
+    in property <int> selected;
+    callback select(int);
+    // Window position for the menu.
+    callback add(length, length);
+    callback toggle-theme();
+    callback about();
+    pure callback initial(string) -> string;
+
+    width: 64px;
+    background: Theme.rail;
+
+    VerticalLayout {
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 4px;
+        Flickable {
+            vertical-stretch: 1;
+            content-height: accounts-box.preferred-height;
+            accounts-box := VerticalLayout {
+                alignment: start;
+                spacing: 4px;
+                for account[i] in root.accounts: AccountButton {
+                    account: account;
+                    index: i;
+                    selected: i == root.selected;
+                    initial: root.initial(account.name);
+                    clicked => { root.select(i); }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: Icons.add;
+                        label: "Add account";
+                        clicked => { root.add(self.absolute-position.x + 44px, self.absolute-position.y); }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            IconButton { icon: Icons.theme; label: "Switch light and dark"; clicked => { root.toggle-theme(); } }
+        }
+        HorizontalLayout {
+            alignment: center;
+            IconButton { icon: Icons.info; label: "About"; clicked => { root.about(); } }
+        }
+    }
+    Rectangle { x: parent.width - 1px; width: 1px; background: Theme.line; }
+}

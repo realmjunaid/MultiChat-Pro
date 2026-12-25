@@ -1,0 +1,133 @@
+export enum Tick { none, failed, pending, sent, delivered, read }
+export enum Connection { connected, connecting, offline, logged-out }
+export enum Service { whats-app, telegram }
+// What a Telegram login waits for. The window goes to `busy` by itself when the user submits.
+export enum TelegramStep { busy, api-keys, phone, code, password }
+export enum ChatFilter { all, unread, groups }
+
+export struct AccountRow {
+    id: string,
+    name: string,
+    unread: int,
+    connection: Connection,
+    service: Service,
+}
+
+export struct ChatRow {
+    id: string,
+    name: string,
+    preview: string,
+    time: string,
+    unread: int,
+    is-group: bool,
+    tint: int,
+    // Of the last message, when it is our own.
+    tick: Tick,
+    // "Name: " before the preview in groups.
+    sender: string,
+    deleted: bool,
+    muted: bool,
+    // Empty until there is a picture.
+    avatar: image,
+}
+
+// The message a reply answers. An empty name means no quote.
+export struct QuoteRow {
+    id: string,
+    sender-jid: string,
+    name: string,
+    body: string,
+    tint: int,
+}
+
+export struct ReactionRow {
+    name: string,
+    emoji: string,
+    from-me: bool,
+}
+
+export struct MessageRow {
+    id: string,
+    body: string,
+    time: string,
+    from-me: bool,
+    tick: Tick,
+    // Name above the bubble; only on the first message of a run in a group.
+    sender: string,
+    tint: int,
+    // First of a run by one sender: gets the tail and a larger gap above.
+    first: bool,
+    // Date chip above the row; empty for none.
+    date: string,
+    // One to three emoji and nothing else.
+    jumbo: bool,
+    // Long text opened with "Read more".
+    expanded: bool,
+    // With `id`, names the message.
+    sender-jid: string,
+    // Name of the sender, or "You". Unlike `sender` it is always there.
+    author: string,
+    // Only text can be edited.
+    is-text: bool,
+    // Unix seconds.
+    timestamp: int,
+    edited: bool,
+    // The body then holds the line that says so.
+    deleted: bool,
+    quote: QuoteRow,
+    reactions: [ReactionRow],
+    // Up to three different emoji.
+    reaction-summary: string,
+    own-reaction: string,
+    avatar: image,
+}
+
+export global Clock {
+    // Whether a Unix time is less than so many seconds ago. Never, until Rust connects it.
+    pure callback within(int, int) -> bool;
+}
+
+export global Theme {
+    in-out property <bool> dark;
+
+    out property <color> rail: dark ? #1d1f1f : #f7f5f3;
+    out property <color> panel: dark ? #161717 : #ffffff;
+    out property <color> wallpaper: dark ? #161717 : #f5f1eb;
+    out property <color> line: dark ? #ffffff1a : #111b211a;
+    out property <color> hover: dark ? #242626 : #f7f5f3;
+    out property <color> selected: dark ? #2e2f2f : #f0eeec;
+    out property <color> field: dark ? #2e2f2f : #f6f5f4;
+    out property <color> composer: dark ? #242626 : #ffffff;
+    out property <color> card: dark ? #242626 : #ffffff;
+
+    out property <color> text: dark ? #fafafa : #0a0a0a;
+    out property <color> muted: dark ? #ffffff99 : #00000099;
+    out property <color> icon: dark ? #b8b9b9 : #3b3a39;
+
+    out property <color> accent: dark ? #21c063 : #1daa61;
+    out property <color> on-accent: dark ? #0a0a0a : #ffffff;
+    out property <color> chip-on: dark ? #103529 : #d9fdd3;
+    out property <color> chip-on-text: dark ? #d9fdd3 : #15603e;
+    out property <color> danger: dark ? #fb5061 : #ea0038;
+    out property <color> warning: dark ? #ffd279 : #b36a00;
+
+    out property <color> bubble-in: dark ? #242626 : #ffffff;
+    out property <color> bubble-out: dark ? #144d37 : #d9fdd3;
+    out property <color> bubble-shadow: dark ? #00000040 : #0b141a1c;
+    out property <color> bubble-meta: dark ? #ffffff99 : #00000099;
+    out property <color> date-chip: dark ? #242626 : #ffffff;
+    out property <color> tick-read: dark ? #53bdeb : #007bfc;
+    out property <color> quote-in: dark ? #1d1f1f : #f5f6f6;
+    out property <color> quote-out: dark ? #103529 : #d1f4cc;
+    out property <color> highlight: dark ? #21c06333 : #1daa6133;
+    out property <color> notice: #20272b;
+    out property <color> link: dark ? #21c063 : #1daa61;
+
+    // Default avatars and sender names share one palette of 8 tints.
+    out property <[color]> tint-bg: dark
+        ? [#103529, #092c3d, #35221e, #362c1f, #242447, #092d2f, #36192a, #242626]
+        : [#d9fdd3, #d7eefc, #fde4dc, #fdefc8, #e8dffb, #d3f3f1, #fbdde8, #e6e8ea];
+    out property <[color]> tint-fg: dark
+        ? [#25d366, #53bdeb, #fc9775, #ffd279, #a791ff, #42c7b8, #ff72a1, #bdbdbd]
+        : [#1b8755, #027eb5, #c4532d, #b36a00, #5e47de, #06756b, #c5205a, #5b6368];
+}
