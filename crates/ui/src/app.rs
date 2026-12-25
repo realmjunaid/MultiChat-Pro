@@ -19,6 +19,7 @@ use tokio::runtime::Handle;
 use crate::{
     AccountRow, AppWindow, ChatFilter, Connection, Service, TelegramStep, alerts,
     avatars::Avatars,
+    face::Face,
     desktop,
     service::{self, Engine},
     timeline::Timeline,
@@ -68,6 +69,7 @@ struct Account {
     /// The QR codes ran out; get new ones once the user looks at this account.
     qr_expired: bool,
     login: Login,
+    face: Face,
 }
 
 /// Where the login of a Telegram account is.
@@ -251,6 +253,28 @@ fn avatars(shared: &Arc<Shared>, id: &AccountId, visit: u32) -> Avatars {
     })
 }
 
+/// The own picture of an account, for the rail.
+fn face(ui: &Weak<AppWindow>, shared: &Arc<Shared>, id: &AccountId) -> Face {
+    let folder = shared.host.root.join("accounts").join(&id.0).join("own");
+    let (shared, id) = (shared.clone(), id.clone());
+    // Like in `avatars`: uses none of `State`.
+    Face::new(ui.clone(), &id.0.clone(), folder, move |jid, known| {
+        let (id, jid, known) = (id.clone(), jid.to_owned(), known.map(str::to_owned));
+        let task = shared.clone();
+        shared.host.runtime.spawn(async move {
+            let result = match task.engine(&id) {
+                Some(engine) if !jid.is_empty() => engine.avatar(&id, &jid, known.as_deref()).await,
+                _ => Err(anyhow::anyhow!("not connected")),
+            };
+            task.post(move |state, _| {
+                if let Some(account) = state.accounts.iter().find(|a| a.id == id) {
+                    account.face.answer(result);
+                }
+            });
+        });
+    })
+}
+
 /// Gives quotes the name of who wrote them, where the message itself did not bring one.
 fn name_quotes(store: &Store, messages: &mut [Message]) {
     for message in messages {
@@ -316,7 +340,13 @@ pub fn attach(ui: &AppWindow, host: Host) -> Result<Arc<Shared>> {
     STATE.replace(Some(State {
         ui: ui.as_weak(),
         shared: shared.clone(),
-        accounts: ids.into_iter().map(|id| Account::new(id, connection)).collect(),
+        accounts: ids
+            .into_iter()
+            .map(|id| {
+                let face = face(&ui.as_weak(), &shared, &id);
+                Account::new(id, connection, face)
+            })
+            .collect(),
         current: 0,
         keys,
         chats: Vec::new(),
@@ -390,9 +420,9 @@ pub fn attach(ui: &AppWindow, host: Host) -> Result<Arc<Shared>> {
 }
 
 impl Account {
-    fn new(id: AccountId, connection: Connection) -> Self {
+    fn new(id: AccountId, connection: Connection, face: Face) -> Self {
         let login = Login { step: TelegramStep::Qr, hint: String::new(), error: String::new() };
-        Self { id, connection, qr: None, unread: 0, qr_expired: false, login }
+        Self { id, connection, qr: None, unread: 0, qr_expired: false, login, face }
     }
 }
 
@@ -552,7 +582,8 @@ impl State {
                 // A wrong entry also fails the call, which then sets the text.
                 login.error.clear();
             }
-            Event::Connected { .. } => {
+            Event::Connected { own_jid } => {
+                account.face.connected(own_jid);
                 account.connection = Connection::Connected;
                 account.qr = None;
                 account.qr_expired = false;
@@ -592,6 +623,7 @@ impl State {
                 self.start(index);
             }
             Event::AvatarChanged { jid } => {
+                account.face.changed(jid);
                 if is_current {
                     self.avatars.stale(jid);
                 }
@@ -752,6 +784,7 @@ impl State {
                 unread: a.unread as i32,
                 connection: a.connection,
                 service: Service::of(&a.id),
+                picture: a.face.picture(),
             })
             .collect();
         ui.set_accounts(ModelRc::new(VecModel::from(rows)));
@@ -884,7 +917,8 @@ impl State {
                     Service::WhatsApp => self.accounts.partition_point(|a| Service::of(&a.id) == service),
                     Service::Telegram => self.accounts.len(),
                 };
-                self.accounts.insert(index, Account::new(id, Connection::LoggedOut));
+                let face = face(&self.ui, &self.shared, &id);
+                self.accounts.insert(index, Account::new(id, Connection::LoggedOut, face));
                 if index <= self.current {
                     self.current += 1;
                 }

@@ -7,6 +7,7 @@ pub mod app;
 pub mod avatars;
 pub mod demo;
 pub mod desktop;
+mod face;
 pub mod rows;
 pub mod service;
 pub mod timeline;

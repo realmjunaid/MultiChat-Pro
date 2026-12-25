@@ -81,7 +81,6 @@ export component AppWindow inherits Window {
     callback search(string);
     callback filter-changed(ChatFilter);
     callback load-older();
-    pure callback initial(string) -> string;
 
     // After `messages` was replaced: jump to the newest one and focus the input.
     public function chat-opened() {
@@ -201,7 +200,6 @@ export component AppWindow inherits Window {
             Rail {
                 accounts: root.accounts;
                 selected: root.selected-account;
-                initial(name) => { root.initial(name) }
                 select(i) => { root.select-account(i); }
                 add-whatsapp => { root.add-account(); }
                 add-telegram => { root.add-telegram-account(); }

@@ -1,17 +1,17 @@
-import { Theme, Radius, Type, AccountRow, Connection, Service } from "theme.slint";
-import { Icon, Icons, IconButton, Badge, Pressable } from "icons.slint";
+import { Theme, Radius, AccountRow, Connection, Service } from "theme.slint";
+import { Icons, IconButton, Avatar, Badge, Pressable } from "icons.slint";
 
 component AccountButton inherits Rectangle {
     in property <AccountRow> account;
     in property <int> index;
     in property <bool> selected;
-    in property <string> initial;
     callback clicked;
 
     // 4px of it are the gap to the next one.
     height: 56px;
     accessible-role: tab;
-    accessible-label: account.name + (account.service == Service.telegram ? ", Telegram" : ", WhatsApp");
+    accessible-label: account.name + (account.service == Service.telegram ? ", Telegram" : ", WhatsApp")
+        + (account.connection == Connection.connected ? "" : ", not connected");
     accessible-item-selected: selected;
     accessible-action-default => { root.clicked(); }
 
@@ -24,11 +24,12 @@ component AccountButton inherits Rectangle {
         over: root.selected ? self.base : Theme.selected;
         accessible-role: none;
         clicked => { root.clicked(); }
-        Image {
-            width: 34px;
-            height: 34px;
-            source: root.account.service == Service.telegram ? Icons.telegram : Icons.whatsapp;
-            accessible-role: none;
+        // Pale while not connected.
+        Avatar {
+            size: 40px;
+            tint: mod(root.index, 8);
+            picture: root.account.picture;
+            opacity: root.account.connection == Connection.connected ? 1 : 0.4;
         }
         if root.account.unread > 0: Badge {
             x: parent.width - self.width;
@@ -36,45 +37,10 @@ component AccountButton inherits Rectangle {
             small: true;
             count: root.account.unread;
         }
-        // Accounts of one service share the logo; this tells them apart.
-        Rectangle {
-            x: 1px;
-            y: 30px;
-            width: 17px;
-            height: 17px;
-            border-radius: self.width / 2;
-            background: Theme.rail;
-            Rectangle {
-                width: 15px;
-                height: 15px;
-                border-radius: self.width / 2;
-                background: Theme.tint-bg[mod(root.index, 8)];
-                Text {
-                    text: root.initial;
-                    color: Theme.tint-fg[mod(root.index, 8)];
-                    font-size: 10px;
-                    font-weight: 700;
-                }
-            }
-        }
-        // Not connected: a small mark on the avatar.
-        if root.account.connection != Connection.connected: Rectangle {
-            x: 31px;
-            y: 30px;
-            width: 16px;
-            height: 16px;
-            border-radius: Radius.small;
-            background: Theme.rail;
-            Icon {
-                size: 14px;
-                source: root.account.connection == Connection.connecting ? Icons.schedule : Icons.error;
-                colorize: root.account.connection == Connection.logged-out ? Theme.danger : Theme.warning;
-            }
-        }
     }
 }
 
-// The accounts of one service, with their own "+". Scrolls when they do not fit.
+// The service's logo as a heading, its accounts, and their own "+". Accounts scroll when they do not fit.
 component Section inherits Rectangle {
     in property <[AccountRow]> accounts;
     in property <int> selected;
@@ -82,11 +48,18 @@ component Section inherits Rectangle {
     in property <string> add-label;
     callback select(int);
     callback add();
-    pure callback initial(string) -> string;
 
+    Image {
+        y: 6px;
+        width: 30px;
+        height: 30px;
+        source: root.service == Service.telegram ? Icons.telegram : Icons.whatsapp;
+        accessible-role: image;
+        accessible-label: root.service == Service.telegram ? "Telegram" : "WhatsApp";
+    }
     list := Flickable {
-        y: 0;
-        height: min(box.preferred-height, root.height - 40px);
+        y: 44px;
+        height: min(box.preferred-height, root.height - self.y - 40px);
         content-height: box.preferred-height;
         box := VerticalLayout {
             alignment: start;
@@ -95,14 +68,13 @@ component Section inherits Rectangle {
                     account: account;
                     index: i;
                     selected: i == root.selected;
-                    initial: root.initial(account.name);
                     clicked => { root.select(i); }
                 }
             }
         }
     }
     IconButton {
-        y: list.height;
+        y: list.y + list.height;
         icon: Icons.add;
         label: root.add-label;
         clicked => { root.add(); }
@@ -116,7 +88,6 @@ export component Rail inherits Rectangle {
     callback add-whatsapp();
     callback add-telegram();
     callback settings();
-    pure callback initial(string) -> string;
 
     width: 64px;
     background: Theme.rail;
@@ -137,7 +108,6 @@ export component Rail inherits Rectangle {
                 add-label: "Add WhatsApp account";
                 select(i) => { root.select(i); }
                 add => { root.add-whatsapp(); }
-                initial(name) => { root.initial(name) }
             }
             Rectangle {
                 width: 40px;
@@ -153,7 +123,6 @@ export component Rail inherits Rectangle {
                 add-label: "Add Telegram account";
                 select(i) => { root.select(i); }
                 add => { root.add-telegram(); }
-                initial(name) => { root.initial(name) }
             }
         }
         HorizontalLayout {

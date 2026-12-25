@@ -10,11 +10,11 @@ use std::{
 
 use app_core::{Avatar, Chat, ChatId, Delivery, Message, Quote, Reaction};
 use chrono::{DateTime, Local};
-use slint::{ComponentHandle, ModelRc, Timer, VecModel};
+use slint::{ComponentHandle, Image, ModelRc, Timer, VecModel};
 
 use crate::{
     AccountRow, AppWindow, Connection, Service, TelegramStep,
-    avatars::{Avatars, sample},
+    avatars::{Avatars, decode, sample},
     timeline::Timeline,
     view,
 };
@@ -26,6 +26,7 @@ struct Account {
     name: &'static str,
     service: Service,
     connection: Connection,
+    picture: Image,
     /// While logged out of Telegram.
     step: TelegramStep,
     error: &'static str,
@@ -139,6 +140,8 @@ fn account(name: &'static str, service: Service, connection: Connection, chats: 
         name,
         service,
         connection,
+        // An account without chats has no picture.
+        picture: (chats > 0).then(|| decode(&sample(name.len() as u32))).flatten().unwrap_or_default(),
         step: TelegramStep::ApiKeys,
         error: "",
         chats: Vec::new(),
@@ -229,6 +232,7 @@ impl State {
                 unread: a.chats.iter().map(|c| c.unread as i32).sum(),
                 connection: a.connection,
                 service: a.service,
+                picture: a.picture.clone(),
             })
             .collect();
         ui.set_accounts(ModelRc::new(VecModel::from(rows)));

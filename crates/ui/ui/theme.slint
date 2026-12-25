@@ -12,6 +12,8 @@ export struct AccountRow {
     unread: int,
     connection: Connection,
     service: Service,
+    // The account's own; already cut round. Empty shows the silhouette.
+    picture: image,
 }
 
 export struct ChatRow {

@@ -248,7 +248,7 @@ impl Avatars {
     }
 
     /// Asks for the newest wish that is still on screen and forgets those that are not.
-    fn ask_next(&self) {
+    pub(crate) fn ask_next(&self) {
         loop {
             let jid = {
                 let mut state = self.0.state.borrow_mut();
@@ -340,7 +340,7 @@ impl State {
 }
 
 /// Scales the picture and cuts it round, since the software renderer cannot clip to a circle.
-fn decode(jpeg: &[u8]) -> Option<Image> {
+pub(crate) fn decode(jpeg: &[u8]) -> Option<Image> {
     if jpeg.len() > MAX_JPEG {
         return None;
     }

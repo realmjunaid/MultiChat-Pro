@@ -16,7 +16,6 @@ const QUOTE_CHARS: usize = 300;
 
 /// Connects the helpers the window calls to draw itself. Call once per window.
 pub fn connect(ui: &AppWindow) {
-    ui.on_initial(|name| initial(&name).into());
     ui.global::<Clock>().on_within(|timestamp, seconds| {
         chrono::Utc::now().timestamp() - i64::from(timestamp) < i64::from(seconds)
     });
@@ -77,15 +76,6 @@ pub fn display_name(name: &str, jid: &str) -> String {
         ("", user) => user.into(),
         (name, _) => name.into(),
     }
-}
-
-/// First letter of an account name for its avatar. Keeps Bangla vowel signs with their letter.
-pub fn initial(name: &str) -> String {
-    let mut chars = name.trim().chars();
-    let Some(first) = chars.next() else { return "?".into() };
-    let mut out: String = first.to_uppercase().collect();
-    out.extend(chars.take_while(|c| ('\u{981}'..='\u{983}').contains(c) || ('\u{9bc}'..='\u{9cc}').contains(c)));
-    out
 }
 
 /// One line for the chat list.
@@ -340,13 +330,6 @@ mod tests {
         assert_eq!(display_name("", "77@lid"), "77");
         assert_eq!(display_name("", ""), "Unknown");
         assert_eq!(display_name("রহিম", "x@y"), "রহিম");
-    }
-
-    #[test]
-    fn initials_keep_bangla_vowel_signs() {
-        assert_eq!(initial("কিরণ"), "কি");
-        assert_eq!(initial(" work"), "W");
-        assert_eq!(initial(""), "?");
     }
 
     #[test]

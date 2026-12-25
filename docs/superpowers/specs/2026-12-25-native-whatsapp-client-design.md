@@ -91,7 +91,7 @@ Library ke ekta choto nijeder layer er pichone rakha hobe, jate dorkar hole `wha
 +----+------------------+--------------------------------+
 ```
 
-**Look (user er decision):** layout, rong, spacing, bubble, icon er jayga ar behavior official WhatsApp Windows/Web er moto hubhu hobe, light ar dark duitatei. Tofat shudhu account switcher, ja official app e ei bhabe nei. App er nijer naam/icon thakbe, UI icon open-source set theke. Account switcher e WhatsApp ar Telegram er logo thakbe (user er decision, 2026-12-26), shudhu account ta kon service er ta bojhate. Upore WhatsApp account, majhe line, niche Telegram account; protita bhage nijer `+`.
+**Look (user er decision):** layout, rong, spacing, bubble, icon er jayga ar behavior official WhatsApp Windows/Web er moto hubhu hobe, light ar dark duitatei. Tofat shudhu account switcher, ja official app e ei bhabe nei. App er nijer naam/icon thakbe, UI icon open-source set theke. Account switcher e WhatsApp ar Telegram er logo thakbe (user er decision, 2026-12-26), fix heading hishebe, shudhu bhag ta kon service er ta bojhate. Upore WhatsApp, majhe line, niche Telegram; protita bhage logo, tar niche account gulo nijer profile picture ar unread count niye, tarpor nijer `+`. Connect na thakle account er picture halka dekhay.
 
 - Bam pashe account, unread count shoho. `Ctrl+1..9` diye switch.
 - `+` chaple QR code, phone diye scan.

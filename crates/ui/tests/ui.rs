@@ -372,8 +372,8 @@ fn wait(app: &App) {
 }
 
 /// The "+" below three WhatsApp accounts, and the one below the line and one Telegram account.
-const WHATSAPP_PLUS: f32 = 198.;
-const TELEGRAM_PLUS: f32 = 438.;
+const WHATSAPP_PLUS: f32 = 242.;
+const TELEGRAM_PLUS: f32 = 482.;
 
 #[test]
 fn telegram_login_by_keyboard_leaves_no_secret_behind() {
@@ -497,8 +497,12 @@ fn the_login_form_has_the_focus_when_a_chat_was_open() {
 fn each_service_has_its_own_part_of_the_rail() {
     let app = App::demo(1200, 760);
     let accounts = app.ui.get_accounts().row_count();
-    app.click(32., 388., PointerEventButton::Left); // The Telegram account, first below the line.
+    app.click(32., 434., PointerEventButton::Left); // The Telegram account, first below the line.
     assert_eq!(app.ui.get_selected_account(), 3);
+    for logo in [30., 384.] {
+        app.click(32., logo, PointerEventButton::Left);
+    }
+    assert_eq!(app.ui.get_selected_account(), 3, "the logos are headings, not accounts");
     app.click(32., WHATSAPP_PLUS, PointerEventButton::Left);
     assert_eq!(app.ui.get_accounts().row_count(), accounts + 1);
     assert_eq!(app.ui.get_selected_account(), 3, "in front of the Telegram account");
@@ -512,7 +516,7 @@ fn each_service_has_its_own_part_of_the_rail() {
     app.settle();
     app.click(32., 333., PointerEventButton::Left);
     assert_eq!(app.ui.get_accounts().row_count(), accounts + 7);
-    app.click(32., 388., PointerEventButton::Left);
+    app.click(32., 434., PointerEventButton::Left);
     assert_eq!(app.ui.get_selected_account() as usize, accounts + 6);
 }
 

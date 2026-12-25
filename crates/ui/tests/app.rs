@@ -207,6 +207,29 @@ fn the_chosen_theme_is_there_after_the_next_start() {
 }
 
 #[test]
+fn accounts_show_their_stored_picture_before_they_connect() {
+    let root = tempfile::tempdir().unwrap();
+    accounts(root.path(), &["a1", "a2"]);
+    let own = root.path().join("accounts/a2/own");
+    std::fs::create_dir_all(&own).unwrap();
+    let mut file = b"tag\n".to_vec();
+    let picture = image::RgbImage::from_pixel(64, 64, image::Rgb([200, 30, 30]));
+    picture.write_with_encoder(image::codecs::jpeg::JpegEncoder::new(&mut file)).unwrap();
+    std::fs::write(own.join("6d65"), file).unwrap(); // "me" in hex
+
+    let j = Joined::new(root.path(), || true);
+    let widths = || -> Vec<_> { j.app.ui.get_accounts().iter().map(|a| a.picture.size().width).collect() };
+    assert_eq!(widths(), [0, 98]);
+    // A failed request keeps it.
+    j.emit("a2", Event::Connected { own_jid: "me@x".into() });
+    j.run();
+    std::thread::sleep(Duration::from_millis(400));
+    j.run();
+    j.run();
+    assert_eq!(widths(), [0, 98]);
+}
+
+#[test]
 fn first_run_offers_one_account_and_adds_no_second_unused_one() {
     let root = tempfile::tempdir().unwrap();
     let j = Joined::new(root.path(), || true);
